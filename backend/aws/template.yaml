@@ -266,12 +266,14 @@ Resources:
     Condition: ScheduleOn
     Type: AWS::Scheduler::Schedule
     Properties:
+      Description: WinterGrid JourneyWatch background refresh
+      State: ENABLED
       ScheduleExpression: rate(5 minutes)
       FlexibleTimeWindow: {Mode: 'OFF'}
       Target:
         Arn: !GetAtt Refresh.Arn
         RoleArn: !GetAtt ScheduleRole.Arn
-        RetryPolicy: {MaximumRetryAttempts: 1}
+        RetryPolicy: {MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 300}
 Outputs:
   Endpoint:
     Value: !Sub 'https://${Http}.execute-api.${AWS::Region}.amazonaws.com/api/v1'

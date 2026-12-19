@@ -51,6 +51,10 @@ it('checks stack shape and disabled optional services', () => {
   expect(file.match(/Type: AWS::DynamoDB::Table/g)).toHaveLength(4)
   expect(file.match(/Type: AWS::Serverless::Function/g)).toHaveLength(2)
   expect(file.match(/Default: 'false'/g)).toHaveLength(2)
+  expect(file).toContain('MaximumRetryAttempts: 0')
+  expect(file).toContain('MaximumEventAgeInSeconds: 300')
+  expect(file).toContain('aws:SourceAccount: !Ref AWS::AccountId')
+  expect(file).toContain('Action: lambda:InvokeFunction')
 })
 it('email adapter is disabled by default and restricts attempted delivery to a configured opted-in account', async () => {
   setStore(new Memory())

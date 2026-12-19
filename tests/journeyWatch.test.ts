@@ -17,7 +17,14 @@ import { Memory, profileKey, withStore, store, userKey } from '../backend/databa
 import { LocalDatabase } from '../backend/database/sqliteDatabase'
 import { personal, save } from '../backend/services/savedPlansAndAlerts'
 import { compareReadings } from '../backend/services/journeyWatch'
-import { startLocalScheduler, runDue } from '../backend/services/monitorScheduler'
+import {
+  startLocalScheduler,
+  runDue,
+  runDueSummary,
+  processDue,
+  withRefreshLock,
+} from '../backend/services/monitorScheduler'
+import { runScheduledRefresh } from '../backend/aws/scheduledRefresh'
 import { openMeteo } from '../backend/services/tripAndActivityAnalysis'
 import { simulated, trip } from '../backend/demo/simulatedForecasts'
 
@@ -186,3 +193,103 @@ it('rechecks conditions at acceptance and refuses a stale proposal', () =>
     ).rejects.toThrow(/forecast or remaining stops changed/)
     expect(((await personal(c, 'GET', '/plans/' + plan.id, {})) as Plan).input).toEqual(plan.input)
   }))
+
+it('skips idle refresh writes, prevents overlapping runs, and reclaims expired leases', async () => {
+  const db = new Memory()
+  const commitSpy = vi.spyOn(db, 'commit')
+  const gridSpy = vi.spyOn(openMeteo, 'grid')
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  await withStore(db, async () => {
+    const idle = await runScheduledRefresh(c.now)
+    expect(idle).toEqual({ due: 0, checked: 0, skipped: 'empty' })
+    expect(commitSpy).not.toHaveBeenCalled()
+
+    await db.commit([{ ...profileKey(user.sub), value: user }])
+    const p = await save(c, outdoor)
+    const dueNow = c.now + 31 * minute
+    const lockKey = { table: 'Plans' as const, pk: 'LOCK#JOURNEYWATCH', sk: 'REFRESH' }
+
+    // Active lease blocks an overlapping run before any provider call.
+    await db.commit([{ ...lockKey, version: 0, value: { owner: 'other', until: dueNow + 60_000 } }])
+    const blocked = await runScheduledRefresh(dueNow)
+    expect(blocked).toEqual({ skipped: 'locked' })
+    expect(gridSpy).not.toHaveBeenCalled()
+
+    // Expired lease is reclaimed and released; stale release cannot remove a newer lock.
+    gridSpy.mockImplementation(async ([pt]) => ({ [key(pt)]: simulated(pt, 'No feasible window') }))
+    const resumed = await runScheduledRefresh(dueNow + 61_000)
+    expect(resumed).toMatchObject({ due: 1, checked: 1, failed: 0, conflicts: 0 })
+    expect(await db.get(lockKey)).toBeUndefined()
+    expect(await db.list('Notices', userKey(user.sub), 'ALERT#')).toHaveLength(1)
+
+    await db.commit([{ ...lockKey, version: 0, value: { owner: 'first', until: dueNow } }])
+    const first = await withRefreshLock(dueNow + 1000, async () => {
+      // Simulate another owner reclaiming the lock after expiry.
+      const row = await db.get(lockKey)
+      await db.commit([
+        { ...lockKey, version: row!.version, value: { owner: 'second', until: dueNow + 500_000 } },
+      ])
+      return 'done'
+    })
+    expect(first).toEqual({ locked: true, result: 'done' })
+    expect((await db.get<{ owner: string }>(lockKey))?.value.owner).toBe('second')
+    expect((await db.get<Plan>({ table: 'Plans', pk: userKey(user.sub), sk: 'PLAN#' + p.id }))!.value.revision).toBe(2)
+  })
+})
+
+it('skips stale GSI rows, completes orphaned plans, and stops before timeout', async () => {
+  const db = new Memory()
+  const gridSpy = vi.spyOn(openMeteo, 'grid')
+  await withStore(db, async () => {
+    await db.commit([{ ...profileKey(user.sub), value: user }])
+    const p1 = await save(c, outdoor)
+    const p2 = await save(c, { ...outdoor, title: 'Second' })
+    const k1 = { table: 'Plans' as const, pk: userKey(user.sub), sk: 'PLAN#' + p1.id }
+    const k2 = { table: 'Plans' as const, pk: userKey(user.sub), sk: 'PLAN#' + p2.id }
+    const staleRow = (await db.get<Plan>(k1))!
+
+    // Pause p1 after the GSI snapshot; processDue must see the newer version and skip provider calls.
+    await command(p1, 'pause')
+    expect(await processDue(staleRow, c.now + 31 * minute, 'aws')).toBe('conflict')
+    expect(gridSpy).not.toHaveBeenCalled()
+
+    // Deleting a plan after the GSI snapshot returns ignored without calls.
+    await db.commit([{ ...k1, version: (await db.get(k1))!.version }])
+    expect(await processDue(staleRow, c.now + 31 * minute, 'aws')).toBe('ignored')
+    expect(gridSpy).not.toHaveBeenCalled()
+
+    // Insufficient remaining Lambda time stops before processing due plans.
+    const early = await runDueSummary(c.now + 31 * minute, 'aws', () => 20_000)
+    expect(early).toMatchObject({ due: 1, checked: 0, stoppedEarly: true })
+    expect(gridSpy).not.toHaveBeenCalled()
+
+    // Missing profile completes an orphaned active plan and removes it from the due index.
+    const prof = (await db.get(profileKey(user.sub)))!
+    await db.commit([{ ...profileKey(user.sub), version: prof.version }])
+    const orphanRow = (await db.get<Plan>(k2))!
+    expect(await processDue(orphanRow, c.now + 31 * minute, 'aws')).toBe('completed')
+    const orphanAfter = (await db.get<Plan>(k2))!.value
+    expect(orphanAfter.alerts).toBe(false)
+    expect(orphanAfter.watch?.state).toBe('completed')
+    expect(orphanAfter.watch?.nextCheck).toBeUndefined()
+    expect(await db.due(c.now + 120 * minute)).toHaveLength(0)
+  })
+})
+
+it('handles concurrent edits during a provider failure without overwriting the plan', async () => {
+  const db = new Memory()
+  await withStore(db, async () => {
+    await db.commit([{ ...profileKey(user.sub), value: user }])
+    const p = await save(c, outdoor)
+    const k = { table: 'Plans' as const, pk: userKey(user.sub), sk: 'PLAN#' + p.id }
+    const row = (await db.get<Plan>(k))!
+    vi.spyOn(openMeteo, 'grid').mockImplementationOnce(async () => {
+      await command(p, 'pause')
+      throw Error('provider timeout')
+    })
+    expect(await processDue(row, c.now + 31 * minute, 'aws')).toBe('conflict')
+    const after = (await db.get<Plan>(k))!.value
+    expect(after.watch?.state).toBe('paused')
+    expect(after.watch?.failure).toBeUndefined()
+  })
+})
