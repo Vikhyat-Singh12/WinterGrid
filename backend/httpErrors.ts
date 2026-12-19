@@ -11,13 +11,20 @@ export class Problem extends Error {
 export function check(condition: unknown, status = 400, msg = 'Invalid request'): asserts condition {
   if (!condition) throw new Problem(status, msg)
 }
-export type Context = { user: Identity; mode: Mode; scenario?: Scenario; now: number }
+export type Context = {
+  user: Identity
+  mode: Mode
+  scenario?: Scenario
+  now: number
+  accessToken?: string
+}
 export type RequestData = {
   method: string
   path: string
   headers: Record<string, string | undefined>
   body: string
   subject?: string
+  accessToken?: string
   query: URLSearchParams
 }
 export function failure(err: unknown, requestId: string) {

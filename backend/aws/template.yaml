@@ -18,7 +18,7 @@ Parameters:
     Default: ''
 Conditions:
   ScheduleOn: !Equals [!Ref EnableScheduler, 'true']
-  MailOn: !And [!Equals [!Ref EnableEmail, 'true'], !Not [!Equals [!Ref TestRecipientSub, '']]]
+  MailOn: !Equals [!Ref EnableEmail, 'true']
 Globals:
   Function:
     Runtime: nodejs24.x
@@ -36,8 +36,7 @@ Globals:
         PLANS_TABLE: !Ref Plans
         NOTICES_TABLE: !Ref Notices
         ENABLE_SCHEDULER: !Ref EnableScheduler
-        ENABLE_EMAIL: !If [MailOn, 'true', 'false']
-        TEST_TOPIC_ARN: !If [MailOn, !Ref TestTopic, '']
+        ENABLE_EMAIL: !Ref EnableEmail
         TEST_RECIPIENT_SUB: !Ref TestRecipientSub
 Resources:
   Pool:
@@ -83,9 +82,6 @@ Resources:
               issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'
               audience:
                 - !Ref Client
-  TestTopic:
-    Condition: MailOn
-    Type: AWS::SNS::Topic
 
   Directory:
     Type: AWS::DynamoDB::Table
@@ -201,8 +197,8 @@ Resources:
           - MailOn
           - Statement:
               - Effect: Allow
-                Action: sns:Publish
-                Resource: !Ref TestTopic
+                Action: [sns:CreateTopic, sns:Subscribe, sns:Unsubscribe, sns:ListSubscriptionsByTopic]
+                Resource: !Sub 'arn:aws:sns:${AWS::Region}:${AWS::AccountId}:wintergrid-user-*'
           - !Ref AWS::NoValue
   ApiLog:
     Type: AWS::Logs::LogGroup
@@ -233,8 +229,8 @@ Resources:
           - MailOn
           - Statement:
               - Effect: Allow
-                Action: sns:Publish
-                Resource: !Ref TestTopic
+                Action: [sns:Publish, sns:ListSubscriptionsByTopic]
+                Resource: !Sub 'arn:aws:sns:${AWS::Region}:${AWS::AccountId}:wintergrid-user-*'
           - !Ref AWS::NoValue
   RefreshLog:
     Type: AWS::Logs::LogGroup
@@ -283,6 +279,3 @@ Outputs:
     Value: !Ref Pool
   DirectoryTable:
     Value: !Ref Directory
-  TestTopicArn:
-    Condition: MailOn
-    Value: !Ref TestTopic

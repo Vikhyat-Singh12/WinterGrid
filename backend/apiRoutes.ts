@@ -2,7 +2,14 @@ import { analyzeTrip } from './services/tripShield'
 import { tripInput } from '../shared/dataModels'
 import { personal } from './services/savedPlansAndAlerts'
 import { resetDemoData } from './demo/demoAccounts'
-import { updateProfile, personalProfile, createSession, localSubject } from './services/accounts'
+import {
+  updateProfile,
+  personalProfile,
+  syncOwnEmailProfile,
+  createSession,
+  localSubject,
+} from './services/accounts'
+import { emailAllowedForUser } from './aws/snsNotifications'
 import { store, profileKey, withStore, Memory, type Repository } from './database/dataStore'
 import { point, outdoor, type Profile, health, road, cases, modeSchema } from '../shared/dataModels'
 import { clock } from '../shared/demoUsersAndPlaces'
@@ -49,17 +56,21 @@ async function dispatch(req: RequestData, mode: 'demo' | 'live' | 'aws') {
     user,
     now,
     mode,
+    accessToken: mode === 'aws' ? req.accessToken : undefined,
     scenario: mode === 'demo' ? cases.find((v) => v === headers['x-simulation']) || cases[0] : undefined,
   }
   if (user.guest && ['POST /plans', 'PATCH /me'].includes(action))
     throw new Problem(403, 'Create a local account to save plans.')
-  if (action === 'GET /me')
+  if (action === 'GET /me') {
+    const profile = mode === 'aws' ? await syncOwnEmailProfile(c, stored) : user
     return {
-      ...user,
+      ...profile,
       dataMode: mode,
       now: c.now,
       scheduler: mode === 'live' || (mode === 'aws' && process.env.ENABLE_SCHEDULER === 'true'),
+      emailAlertsAvailable: mode === 'aws' && emailAllowedForUser(user.sub),
     }
+  }
   if (action === 'PATCH /me') return updateProfile(c, body)
   if (action === 'GET /places') return search(req.query.get('q') || '', c)
   if (action === 'GET /forecast' || action === 'GET /locality') {
@@ -121,11 +132,14 @@ export async function handler(event: Event) {
   try {
     const path = event.rawPath
     const sub = method === 'GET' && path === '/api/v1/health' ? undefined : subject(event)
+    const rawAuth = event.headers.authorization || event.headers.Authorization
+    const accessToken = sub && rawAuth?.startsWith('Bearer ') ? rawAuth.slice(7).trim() : undefined
     if (sub) await provisionUser(sub)
     const r = await handle({
       path,
       method,
       subject: sub,
+      accessToken,
       query: new URLSearchParams(event.rawQueryString),
       headers: event.headers,
       body: event.isBase64Encoded

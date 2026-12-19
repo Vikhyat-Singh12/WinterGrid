@@ -4,6 +4,13 @@ import { z } from 'zod'
 import { preferences, type Profile } from '../../shared/dataModels'
 import { store, directory, profileKey, type Change } from '../database/dataStore'
 import { check, type Context } from '../httpErrors'
+import { getCognitoVerifiedEmail } from '../aws/cognitoAuth'
+import {
+  disableEmailAlerts,
+  emailAllowedForUser,
+  enableEmailAlerts,
+  syncEmailSubscription,
+} from '../aws/snsNotifications'
 const derive = promisify(scrypt)
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const loginKey = (name: string) => directory('LOGIN#' + digest(name.toLowerCase()), 'HASH')
@@ -65,13 +72,47 @@ export async function localSubject(auth: string | undefined, now: number, logout
 }
 // Project supported fields without destroying older metadata on disk.
 export function personalProfile(p: Profile): Profile {
-  const { sub,name,guest}=p
-  return { sub, name, guest, ...preferences.strip().parse(p), role: 'GENERAL_USER' }
+  const { sub, name, guest, emailStatus } = p
+  return {
+    sub,
+    name,
+    guest,
+    ...preferences.strip().parse(p),
+    ...(emailStatus ? { emailStatus } : {}),
+    role: 'GENERAL_USER',
+  }
+}
+export async function syncOwnEmailProfile(c: Context, current: Profile): Promise<Profile> {
+  if (c.mode !== 'aws') return personalProfile(current)
+  const patch = await syncEmailSubscription(c.user.sub, current, c.now)
+  if (!patch) return personalProfile(current)
+  const row = await store.get<Profile>(profileKey(c.user.sub))
+  if (!row) return personalProfile(current)
+  const next = { ...row.value, ...patch }
+  try {
+    await store.commit([{ ...row, value: next }])
+    return personalProfile(next)
+  } catch {
+    return personalProfile(current)
+  }
 }
 export async function updateProfile(c: Context, body: unknown) {
   const row = await store.get<Profile>(profileKey(c.user.sub))
   check(row, 404, 'Profile missing')
-  const value = { ...row.value, ...preferences.parse(body) }
+  const patch = preferences.parse(body)
+  let emailPatch: Partial<Profile> = {}
+  if (c.mode === 'aws' && patch.emailOptIn !== undefined) {
+    if (patch.emailOptIn) {
+      const { email, verified } = await getCognitoVerifiedEmail(c.accessToken)
+      emailPatch = await enableEmailAlerts(c.user.sub, email, verified, c.now, row.value)
+    } else if (row.value.emailOptIn || row.value.emailTopicArn || row.value.emailStatus !== 'OFF') {
+      emailPatch = await disableEmailAlerts(c.user.sub, row.value)
+    }
+  }
+  const value = { ...row.value, ...patch, ...emailPatch }
   await store.commit([{ ...row, value }])
-  return personalProfile(value)
+  return {
+    ...personalProfile(value),
+    emailAlertsAvailable: c.mode === 'aws' && emailAllowedForUser(c.user.sub),
+  }
 }

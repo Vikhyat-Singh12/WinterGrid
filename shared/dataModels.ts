@@ -170,10 +170,27 @@ export const forecastLocation = z.strictObject({
   name: z.string().trim().max(512).optional(),
 })
 export type ForecastLocation = z.infer<typeof forecastLocation>
+export const emailStatuses = [
+  'OFF',
+  'PENDING_CONFIRMATION',
+  'CONFIRMED',
+  'UNSUBSCRIBED',
+  'FAILED',
+] as const
+export type EmailStatus = (typeof emailStatuses)[number]
 export const preferences = z.strictObject({
   forecastLocation: forecastLocation.nullable().optional(),
   location: point.optional(),
   alerts: z.boolean().optional(),
   emailOptIn: z.boolean().optional(),
 })
-export type Profile = Identity & z.infer<typeof preferences>
+export type Profile = Identity &
+  z.infer<typeof preferences> & {
+    emailStatus?: EmailStatus
+    emailTopicArn?: string
+    emailHash?: string
+    emailConfirmSentAt?: number
+    emailLastSyncedAt?: number
+    emailWindowStart?: number
+    emailWindowCount?: number
+  }

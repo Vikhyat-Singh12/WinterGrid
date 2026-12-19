@@ -1,7 +1,12 @@
 import type { Series } from '../backend/planning/forecastRanking'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { cases, type Scenario, type Profile, type Point, type Mode } from '../shared/dataModels'
-export type Me = Profile & { now: number; dataMode: Mode; scheduler?: boolean }
+export type Me = Profile & {
+  now: number
+  dataMode: Mode
+  scheduler?: boolean
+  emailAlertsAvailable?: boolean
+}
 export const loopback =
   import.meta.env.VITE_APP_MODE !== 'aws' && ['127.0.0.1', 'localhost'].includes(location.hostname)
 export const demoAvailable = import.meta.env.DEV && loopback

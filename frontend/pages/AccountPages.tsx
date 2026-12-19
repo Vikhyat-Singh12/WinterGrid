@@ -8,6 +8,24 @@ import { signOut } from '../AppLayout'
 import { useMe, demo, useGet, useApiMutation } from '../apiClient'
 import { State, Heading } from '../components/SharedUI'
 import { LocationPicker } from '../maps/LocationPicker'
+const deliveryLabel: Record<Alert['delivery'], string> = {
+  IN_APP: 'In app',
+  QUEUED: 'In app · Email queued',
+  ATTEMPTED: 'In app · Published to SNS (inbox unconfirmed)',
+  CONFIRMED: 'In app · Email delivery confirmed',
+  FAILED: 'In app · Email failed',
+}
+const emailStatusText = (available?: boolean, status?: string, optIn?: boolean) => {
+  if (!available) return 'Email alerts are currently disabled on this server.'
+  if (status === 'CONFIRMED' && optIn)
+    return 'Subscription confirmed · Alerts publish to your private SNS topic for your verified account email (inbox delivery is not tracked).'
+  if (status === 'PENDING_CONFIRMATION' && optIn)
+    return 'Pending confirmation · Click Confirm subscription in the AWS Notifications email before alerts are sent.'
+  if (status === 'UNSUBSCRIBED')
+    return 'Unsubscribed · Re-enable and save to receive a new confirmation link.'
+  if (status === 'FAILED') return 'Email topic check failed · Re-save to retry or check later.'
+  return 'Send a confirmation link to your verified account email for significant JourneyWatch updates.'
+}
 export function Alerts() {
   const q = useGet<Alert[]>('/alerts'),
     a = useApiMutation()
@@ -37,7 +55,8 @@ export function Alerts() {
                 {x.title}
               </h2>
               <small>
-                {localDate(Date.parse(x.at))} · {hm(x.at)} IST · {x.read ? 'Read' : 'Unread'} · In app
+                {localDate(Date.parse(x.at))} · {hm(x.at)} IST · {x.read ? 'Read' : 'Unread'} ·{' '}
+                {deliveryLabel[x.delivery]}
               </small>
               {x.details?.slice(1).map((d, i) => (
                 <p key={i}>{d}</p>
@@ -97,7 +116,11 @@ export function Profile() {
             a.mutate({
               path: '/me',
               method: 'PATCH',
-              body: { location, alerts: fd.has('alerts'), emailOptIn: fd.has('email') },
+              body: {
+                location,
+                alerts: fd.has('alerts'),
+                ...(me.emailAlertsAvailable || me.emailOptIn ? { emailOptIn: fd.has('email') } : {}),
+              },
             })
           }}
         >
@@ -106,11 +129,27 @@ export function Profile() {
             Allow alerts for opted-in plans
           </label>
           <label className="check">
-            <input name="email" type="checkbox" defaultChecked={me.emailOptIn} />
-            Email opt-in · disabled unless configured for confirmed testers
+            <input
+              name="email"
+              type="checkbox"
+              defaultChecked={me.emailOptIn}
+              disabled={!me.emailAlertsAvailable && !me.emailOptIn}
+            />
+            Email notifications for significant updates
           </label>
+          <small>{emailStatusText(me.emailAlertsAvailable, me.emailStatus, me.emailOptIn)}</small>
           <div className="actions">
-            <button>{ui.savePreferences}</button>
+            <button disabled={a.isPending}>{ui.savePreferences}</button>
+            {me.emailAlertsAvailable && me.emailStatus === 'PENDING_CONFIRMATION' && (
+              <button
+                type="button"
+                className="sub"
+                disabled={a.isPending}
+                onClick={() => a.mutate({ path: '/me', method: 'PATCH', body: { emailOptIn: true } })}
+              >
+                Resend confirmation
+              </button>
+            )}
             {a.isSuccess && 'Saved'}
           </div>
         </form>
