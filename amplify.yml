@@ -1,0 +1,19 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 24
+        - npm ci
+    build:
+      commands:
+        - test "$VITE_APP_MODE" = aws
+        - test -n "$VITE_USER_POOL_ID" && test -n "$VITE_CLIENT_ID" && test -n "$VITE_API_BASE_URL"
+        - npm run build
+  artifacts:
+    baseDirectory: dist/frontend
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - ~/.npm/**/*

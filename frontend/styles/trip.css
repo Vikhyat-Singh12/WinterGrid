@@ -1,0 +1,119 @@
+.trip-fields,
+.trip-edit {
+  display: grid;
+  gap: 14px;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+}
+.trip-fields > *,
+.trip-edit > *,
+.trip-weather > * {
+  min-width: 0;
+}
+.trip-edit {
+  grid-template-columns: 32px minmax(150px, 1fr) 120px 140px auto;
+  padding: 18px 0 4px;
+  border-top: 1px solid var(--line);
+}
+.trip-edit details {
+  grid-column: 2/-1;
+}
+.trip-edit details .trip-fields {
+  margin-top: 14px;
+}
+.trip-edit summary {
+  font-size: 13px;
+}
+.trip-pin,
+.trip-number {
+  background: var(--accent);
+  color: white;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 800;
+  width: 30px;
+  height: 30px;
+}
+.trip-pin {
+  border: 2px solid white;
+  box-shadow: 0 2px 8px #0c283d66;
+}
+.trip-edit .trip-number {
+  margin-bottom: 7px;
+}
+.trip-step {
+  position: relative;
+  padding: 0 0 12px 44px;
+  overflow-wrap: anywhere;
+}
+.trip-step .trip-number {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.trip-step:not(:last-child):after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 34px;
+  bottom: -8px;
+  border-left: 2px dashed #b9d8d7;
+}
+.trip-step h3 {
+  margin: 6px 0;
+}
+.trip-weather {
+  margin: 10px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 6px;
+  background: #f0f7f7;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.exposure-bar,
+.exposure-bar span {
+  height: 8px;
+  border-radius: 12px;
+  background: #e3ecef;
+}
+.exposure-bar span {
+  display: block;
+  background: #188d83;
+}
+.trip-report {
+  align-items: start;
+}
+.trip-map {
+  position: sticky;
+  top: 24px;
+}
+.trip-editor .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 1050px) {
+  .trip-edit .place {
+    grid-column: 2/-1;
+  }
+  .trip-edit {
+    grid-template-columns: 32px 1fr 1fr;
+  }
+  .trip-edit label:first-of-type {
+    grid-column: 2;
+  }
+  .trip-edit .actions {
+    grid-column: 2/-1;
+  }
+  .trip-map {
+    position: static;
+    grid-row: 1;
+  }
+  .trip-edit details {
+    grid-column: 1/-1;
+  }
+}

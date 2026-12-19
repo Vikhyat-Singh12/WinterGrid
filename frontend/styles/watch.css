@@ -1,0 +1,57 @@
+.monitor {
+  scroll-margin-top: 78px;
+  overflow-wrap: anywhere;
+}
+.monitor .row,
+.watch-schedule,
+.watch-schedule small {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.watch-schedule {
+  gap: 10px 24px;
+}
+.monitor h2 {
+  margin-top: 6px;
+}
+.watch-reading {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.watch-reading h3 {
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.watch-reading dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 12px;
+  font-size: 13px;
+}
+.watch-reading dt,
+.watch-reading dd span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.watch-reading dd {
+  font-weight: 750;
+}
+.proposal,
+.watch-changes {
+  background: #edf9f6;
+  padding: 16px;
+  border-radius: 13px;
+}
+.proposal > b {
+  color: var(--accent);
+}
+.watch-changes {
+  background: #fff6e7;
+  color: #8a4713;
+}
+.watch-changes p {
+  padding-top: 5px;
+  font-size: 14px;
+}

@@ -1,0 +1,7 @@
+node_modules
+**/dist
+.local
+.aws-sam
+WinterGrid-Master-Prompt.md
+test-results
+package-lock.json

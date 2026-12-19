@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env*
+!.env.example
+.aws-sam/
+playwright-report/
+test-results/
+*.log
+.DS_Store
+.local/
+docs/
+WinterGrid-Master-Prompt.md

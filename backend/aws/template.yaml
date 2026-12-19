@@ -1,0 +1,278 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: WinterGrid travel planning and JourneyWatch API
+Parameters:
+  WebOrigin:
+    Type: String
+    AllowedPattern: 'https://[a-zA-Z0-9.-]+'
+  EnableScheduler:
+    Type: String
+    AllowedValues: ['true','false']
+    Default: 'false'
+  EnableEmail:
+    Type: String
+    AllowedValues: ['true','false']
+    Default: 'false'
+  TestRecipientSub:
+    Type: String
+    Default: ''
+Conditions:
+  ScheduleOn: !Equals [!Ref EnableScheduler, 'true']
+  MailOn: !And [!Equals [!Ref EnableEmail, 'true'], !Not [!Equals [!Ref TestRecipientSub, '']]]
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    MemorySize: 512
+    Timeout: 28
+    Environment:
+      Variables:
+        APP_MODE: aws
+        APP_TIME_ZONE: Asia/Kolkata
+        FORECAST_PROVIDER: open-meteo
+        ROUTE_PROVIDER: osrm
+        WEB_ORIGIN: !Ref WebOrigin
+        DIRECTORY_TABLE: !Ref Directory
+        FORECASTS_TABLE: !Ref Forecasts
+        PLANS_TABLE: !Ref Plans
+        NOTICES_TABLE: !Ref Notices
+        ENABLE_SCHEDULER: !Ref EnableScheduler
+        ENABLE_EMAIL: !If [MailOn, 'true', 'false']
+        TEST_TOPIC_ARN: !If [MailOn, !Ref TestTopic, '']
+        TEST_RECIPIENT_SUB: !Ref TestRecipientSub
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireNumbers: true
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireSymbols: true
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+  Http:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 15
+        ThrottlingRateLimit: 5
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref WebOrigin
+        AllowMethods: [GET, POST, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type]
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'
+              audience:
+                - !Ref Client
+  TestTopic:
+    Condition: MailOn
+    Type: AWS::SNS::Topic
+
+  Directory:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+  Forecasts:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+  Plans:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+        - {AttributeName: dueKey, AttributeType: S}
+        - {AttributeName: due, AttributeType: N}
+      GlobalSecondaryIndexes:
+        - IndexName: ByDue
+          KeySchema:
+            - {AttributeName: dueKey, KeyType: HASH}
+            - {AttributeName: due, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+  Notices:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+  Api:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../../dist/backend/
+      Handler: api.handler
+      Environment:
+        Variables:
+          ISSUER: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'
+          CLIENT_ID: !Ref Client
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Http
+            Method: GET
+            Path: /api/v1/health
+            Auth:
+              Authorizer: NONE
+        Private:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Http
+            Method: ANY
+            Path: /api/v1/{proxy+}
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:ConditionCheckItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource:
+                - !GetAtt Directory.Arn
+                - !GetAtt Forecasts.Arn
+                - !GetAtt Plans.Arn
+                - !GetAtt Notices.Arn
+
+        - !If
+          - MailOn
+          - Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref TestTopic
+          - !Ref AWS::NoValue
+  ApiLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Api}'
+      RetentionInDays: 7
+  Refresh:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../../dist/backend/
+      Handler: refresh.handler
+      Timeout: 180
+
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:ConditionCheckItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource:
+                - !GetAtt Forecasts.Arn
+                - !GetAtt Plans.Arn
+                - !GetAtt Notices.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query]
+              Resource:
+                - !GetAtt Directory.Arn
+                - !Sub '${Plans.Arn}/index/ByDue'
+        - !If
+          - MailOn
+          - Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref TestTopic
+          - !Ref AWS::NoValue
+  RefreshLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Refresh}'
+      RetentionInDays: 7
+  ScheduleRole:
+    Condition: ScheduleOn
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: InvokeRefresh
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Refresh.Arn
+  Schedule:
+    Condition: ScheduleOn
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      ScheduleExpression: rate(5 minutes)
+      FlexibleTimeWindow: {Mode: 'OFF'}
+      Target:
+        Arn: !GetAtt Refresh.Arn
+        RoleArn: !GetAtt ScheduleRole.Arn
+        RetryPolicy: {MaximumRetryAttempts: 1}
+Outputs:
+  Endpoint:
+    Value: !Sub 'https://${Http}.execute-api.${AWS::Region}.amazonaws.com/api/v1'
+  ClientId:
+    Value: !Ref Client
+  UserPool:
+    Value: !Ref Pool
+  DirectoryTable:
+    Value: !Ref Directory
+  TestTopicArn:
+    Condition: MailOn
+    Value: !Ref TestTopic
