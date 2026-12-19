@@ -114,10 +114,12 @@ export async function handler(event: Event) {
     process.env.FORECAST_PROVIDER !== 'open-meteo'
   )
     throw Error('Invalid deployed configuration')
+  // API Gateway applies the configured origin allowlist to this empty response.
+  const method = event.requestContext.http.method
+  if (method === 'OPTIONS') return { statusCode: 204, body: '' }
   setStore(new Dynamo())
   try {
-    const path = event.rawPath,
-      method = event.requestContext.http.method
+    const path = event.rawPath
     const sub = method === 'GET' && path === '/api/v1/health' ? undefined : subject(event)
     if (sub) await provisionUser(sub)
     const r = await handle({

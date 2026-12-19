@@ -173,6 +173,14 @@ Resources:
             Path: /api/v1/health
             Auth:
               Authorizer: NONE
+        Preflight:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Http
+            Method: OPTIONS
+            Path: /api/v1/{proxy+}
+            Auth:
+              Authorizer: NONE
         Private:
           Type: HttpApi
           Properties:

@@ -20,6 +20,22 @@ const event = {
   requestContext: { http: { method: 'GET' } },
 }
 assert.equal((await api.handler(event)).statusCode, 200)
+assert.deepEqual(
+  await api.handler({
+    headers: {},
+    rawPath: '/api/v1/plans',
+    requestContext: { http: { method: 'OPTIONS' } },
+  }),
+  { statusCode: 204, body: '' },
+)
+for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+  const result = await api.handler({
+    headers: {},
+    rawPath: '/api/v1/plans',
+    requestContext: { http: { method } },
+  })
+  assert.equal(result.statusCode, 401)
+}
 assert.equal((await api.handler({ ...event, rawPath: '/api/v1/me' })).statusCode, 401)
 await assert.rejects(refresh.handler(), /disabled/)
 console.log('Packaged handlers passed health, demo denial and scheduler-off checks')
