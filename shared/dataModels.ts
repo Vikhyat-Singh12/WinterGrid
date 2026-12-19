@@ -191,6 +191,4 @@ export type Profile = Identity &
     emailHash?: string
     emailConfirmSentAt?: number
     emailLastSyncedAt?: number
-    emailWindowStart?: number
-    emailWindowCount?: number
   }

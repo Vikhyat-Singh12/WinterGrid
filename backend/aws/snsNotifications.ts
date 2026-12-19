@@ -15,7 +15,7 @@ import {
   type EmailStatus,
   type Profile,
 } from '../../shared/dataModels'
-import { profileKey, store, type Change } from '../database/dataStore'
+import { profileKey, store, type Change, type Key } from '../database/dataStore'
 import { check, Problem } from '../httpErrors'
 
 export type SubscriptionEntry = {
@@ -35,6 +35,57 @@ export const confirmationCooldownMs = 10 * minute
 export const maxEmailsPerHour = 10
 const syncIntervalMs = 5 * minute
 const topicPrefix = 'wintergrid-user-'
+const ratePrefix = 'LOCK#EMAILRATE#'
+
+export function emailRateKey(sub: string, now: number): Key {
+  const hourBucket = Math.floor(now / 3600_000)
+  return {
+    table: 'Plans',
+    pk: ratePrefix + createHash('sha256').update(sub).digest('hex').slice(0, 24),
+    sk: 'HOUR#' + hourBucket,
+  }
+}
+
+/**
+ * Atomically reserves one hourly email slot in the Plans table (no dueKey,
+ * so it never enters ByDue). Expires automatically via DynamoDB/SQLite TTL.
+ */
+export async function reserveEmailSlot(sub: string, now: number): Promise<boolean> {
+  const hourBucket = Math.floor(now / 3600_000)
+  const key = emailRateKey(sub, now)
+  const ttl = (hourBucket + 2) * 3600
+  for (let attempt = 0; attempt < maxEmailsPerHour + 2; attempt++) {
+    let row
+    try {
+      row = await store.get<{ count: number }>(key)
+    } catch {
+      console.warn(JSON.stringify({ event: 'email_rate_reserve_failed' }))
+      return false
+    }
+    const count = row?.value.count ?? 0
+    if (count >= maxEmailsPerHour) {
+      console.warn(JSON.stringify({ event: 'email_rate_limited' }))
+      return false
+    }
+    try {
+      await store.commit([
+        {
+          ...key,
+          version: row?.version ?? 0,
+          value: { count: count + 1 },
+          ttl,
+        },
+      ])
+      return true
+    } catch (e) {
+      if (e instanceof Problem && e.status === 409) continue
+      console.warn(JSON.stringify({ event: 'email_rate_reserve_failed' }))
+      return false
+    }
+  }
+  console.warn(JSON.stringify({ event: 'email_rate_limited' }))
+  return false
+}
 
 export const hashEmail = (email: string) =>
   createHash('sha256').update(email.trim().toLowerCase()).digest('hex')
@@ -315,15 +366,6 @@ export async function notify(
         const row = await store.get<Alert>(c)
         if (!row || row.value.delivery !== 'IN_APP') return
 
-        // Enforce per-user hourly cap to prevent inbox flooding.
-        const withinWindow =
-          profile.emailWindowStart != null && now - profile.emailWindowStart < 3600_000
-        const windowCount = withinWindow ? (profile.emailWindowCount ?? 0) : 0
-        if (windowCount >= maxEmailsPerHour) {
-          console.warn(JSON.stringify({ event: 'email_rate_limited' }))
-          return
-        }
-
         // Verify strictly one confirmed email subscription and zero other protocols before sending.
         let subs: SubscriptionEntry[]
         try {
@@ -337,22 +379,7 @@ export async function notify(
           (s) => s.protocol === 'email' && s.subscriptionArn === 'PendingConfirmation',
         )
         if (confirmed.length === 0) {
-          if (pending.length > 0) return
-          try {
-            await store.commit([
-              {
-                ...profileRow,
-                value: {
-                  ...profile,
-                  emailOptIn: false,
-                  emailStatus: 'UNSUBSCRIBED',
-                  emailLastSyncedAt: now,
-                },
-              },
-            ])
-          } catch {
-            // Concurrent profile update wins.
-          }
+          if (pending.length === 0) console.info(JSON.stringify({ event: 'email_unsubscribed' }))
           return
         }
         if (confirmed.length !== 1 || confirmed[0].protocol !== 'email') {
@@ -364,6 +391,10 @@ export async function notify(
           }
           return
         }
+
+        // Enforce the 10-email hourly cap atomically in Plans before publishing
+        // (keeps Refresh read-only on Directory and leaves IN_APP intact if skipped).
+        if (!(await reserveEmailSlot(sub, now))) return
 
         // Atomic IN_APP -> QUEUED transition guarantees at-most-once publish per alert.
         try {
@@ -387,25 +418,6 @@ export async function notify(
           ])
         } catch {
           // Alert remains persisted in Notices; avoid failing the caller.
-        }
-
-        if (delivery === 'ATTEMPTED') {
-          try {
-            await store.commit([
-              {
-                ...profileRow,
-                value: {
-                  ...profile,
-                  emailStatus: 'CONFIRMED',
-                  emailLastSyncedAt: now,
-                  emailWindowStart: withinWindow ? profile.emailWindowStart : now,
-                  emailWindowCount: windowCount + 1,
-                },
-              },
-            ])
-          } catch {
-            // Non-critical counter update; do not break alert delivery.
-          }
         }
       }),
   )

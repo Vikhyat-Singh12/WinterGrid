@@ -7,10 +7,13 @@ import { handler } from '../backend/apiRoutes'
 import { handler as refresh } from '../backend/aws/scheduledRefresh'
 import {
   disableEmailAlerts,
+  emailRateKey,
   enableEmailAlerts,
   formatAlertEmail,
   isUserTopicArn,
+  maxEmailsPerHour,
   notify,
+  reserveEmailSlot,
   syncEmailSubscription,
   userTopicName,
   type EmailProvider,
@@ -247,16 +250,15 @@ it('manages private per-user SNS consent, isolation, formatting, deduplication, 
     title: 'Morning Walk · Rain forecast',
   })
 
-  // Unsubscribed topic updates profile cleanly and sends nothing.
+  // Unsubscribed topic sends nothing without writing Directory from Refresh;
+  // GET /me sync (Api) persists UNSUBSCRIBED cleanly.
   provider.subs.length = 0
   const unsubItem = alert(sub, 'plan1-4', 'Morning Walk · Wind shift', '/app/watch#plan1', 8000)
   await store.commit([unsubItem])
   await notify([unsubItem], provider, 8000)
-  expect((await store.get<Profile>(profileKey(sub)))?.value).toMatchObject({
-    emailOptIn: false,
-    emailStatus: 'UNSUBSCRIBED',
-  })
   expect((await store.get(unsubItem))?.value).toMatchObject({ delivery: 'IN_APP' })
+  const unsubSync = await syncEmailSubscription(sub, { ...baseProfile, ...pendingPatch }, 9000, provider)
+  expect(unsubSync).toMatchObject({ emailOptIn: false, emailStatus: 'UNSUBSCRIBED' })
 
   // Disable unsubscribes confirmed endpoints and sets OFF.
   provider.subs.push({
@@ -302,16 +304,48 @@ it('blocks email publishing when a topic has unexpected extra subscriptions or h
   expect(badProvider.publish).not.toHaveBeenCalled()
   expect((await store.get(mismatchItem))?.value).toMatchObject({ delivery: 'FAILED' })
 
-  const cappedRow = (await store.get<Profile>(profileKey(sub)))!
-  await store.commit([
-    { ...cappedRow, value: { ...prof, emailWindowStart: 1000, emailWindowCount: 10 } },
-  ])
-  const capItem = alert(sub, 'p-2', 'Walk · PM2.5', '/app/watch#p', 2000)
-  await store.commit([capItem])
+  // Concurrent burst across 15 alerts enforces the 10-email hourly cap atomically in Plans
+  // while keeping Directory strictly read-only and never entering ByDue.
+  const origCommit = db.commit.bind(db)
+  const commitSpy = vi.spyOn(db, 'commit').mockImplementation(async (items) => {
+    if (items.some((i) => i.table === 'Directory')) throw Error('AccessDeniedException: Directory')
+    return origCommit(items)
+  })
+  const baseTime = 1_800_000_000_000
+  const burstAlerts = Array.from({ length: 15 }, (_, i) =>
+    alert(sub, 'burst-' + i, 'Walk · Fog ' + i, '/app/watch#p', baseTime),
+  )
+  await origCommit(burstAlerts)
   const okProvider = mockProvider([
     { subscriptionArn: 'arn:aws:sns:ap-southeast-2:123456789012:s1', protocol: 'email', endpoint: 'a@example.com' },
   ])
-  await notify([capItem], okProvider, 2000)
-  expect(okProvider.publish).not.toHaveBeenCalled()
-  expect((await store.get(capItem))?.value).toMatchObject({ delivery: 'IN_APP' })
+  await Promise.all(burstAlerts.map((a) => notify([a], okProvider, baseTime)))
+  expect(okProvider.publish).toHaveBeenCalledTimes(maxEmailsPerHour)
+  const burstRows = await Promise.all(burstAlerts.map((a) => store.get<{ delivery: string }>(a)))
+  expect(burstRows.filter((r) => r?.value.delivery === 'ATTEMPTED')).toHaveLength(maxEmailsPerHour)
+  expect(burstRows.filter((r) => r?.value.delivery === 'IN_APP')).toHaveLength(5)
+  const rateRow = db.rows.get(['Plans', emailRateKey(sub, baseTime).pk, emailRateKey(sub, baseTime).sk].join('/')) as
+    | { value: { count: number }; due?: number; ttl?: number }
+    | undefined
+  expect(rateRow?.value.count).toBe(maxEmailsPerHour)
+  expect(rateRow?.due).toBeUndefined()
+  expect(rateRow?.ttl).toBe((Math.floor(baseTime / 3600_000) + 2) * 3600)
+  expect(await db.due(baseTime + 86400_000)).toHaveLength(0)
+
+  // Next hour bucket resets cleanly.
+  const nextHourItem = alert(sub, 'next-hr', 'Walk · Visibility', '/app/watch#p', baseTime + 3600_000)
+  await origCommit([nextHourItem])
+  await notify([nextHourItem], okProvider, baseTime + 3600_000)
+  expect(okProvider.publish).toHaveBeenCalledTimes(maxEmailsPerHour + 1)
+  expect((await store.get(nextHourItem))?.value).toMatchObject({ delivery: 'ATTEMPTED' })
+
+  // Rate-limit reservation failure skips email safely while preserving the IN_APP alert.
+  commitSpy.mockRejectedValueOnce(Error('DynamoDB throttled'))
+  expect(await reserveEmailSlot(sub, baseTime + 7200_000)).toBe(false)
+  commitSpy.mockRejectedValueOnce(Error('DynamoDB throttled'))
+  const failReserveItem = alert(sub, 'fail-res', 'Walk · Rain', '/app/watch#p', baseTime + 7200_000)
+  await origCommit([failReserveItem])
+  await notify([failReserveItem], okProvider, baseTime + 7200_000)
+  expect(okProvider.publish).toHaveBeenCalledTimes(maxEmailsPerHour + 1)
+  expect((await store.get(failReserveItem))?.value).toMatchObject({ delivery: 'IN_APP' })
 })
