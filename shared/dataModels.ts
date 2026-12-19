@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { displayName } from './authValidation'
 export const modeSchema = z.enum(['live', 'demo', 'aws'])
 export type Mode = z.infer<typeof modeSchema>
 export const point = z.strictObject({
@@ -179,6 +180,7 @@ export const emailStatuses = [
 ] as const
 export type EmailStatus = (typeof emailStatuses)[number]
 export const preferences = z.strictObject({
+  name: displayName.optional(),
   forecastLocation: forecastLocation.nullable().optional(),
   location: point.optional(),
   alerts: z.boolean().optional(),

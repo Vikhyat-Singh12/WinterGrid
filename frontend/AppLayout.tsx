@@ -202,10 +202,13 @@ export function AppLayout() {
           </Link>
           <Link className="avatar" aria-label={ui.account} to="/app/profile">
             {data.name
-              .split(' ')
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean)
               .map((x) => x[0])
               .join('')
-              .slice(0, 2)}
+              .slice(0, 2)
+              .toUpperCase()}
           </Link>
         </header>
         <div className="content">

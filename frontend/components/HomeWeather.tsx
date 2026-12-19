@@ -192,7 +192,7 @@ export function HomeWeather() {
   return (
     <>
       <Heading
-        title={'Hello, ' + me.name.split(' ')[0]}
+        title={'Hello, ' + (me.name.trim().split(/\s+/)[0] || 'traveller')}
         desc={ui.yourWinterOutlookAndUpcomingPlans}
         action={
           <LocationPicker

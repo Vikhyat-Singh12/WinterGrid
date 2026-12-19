@@ -13,6 +13,7 @@ export const copy = {
 export const ui = {
   cognitoIsNotConfiguredUseThe:
     'Cognito is not configured. Use the development server locally or configure a production identity pool.',
+  displayName: 'Display name',
   email: 'Email',
   verificationCode: 'Verification code',
   password: 'Password',

@@ -2,7 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
+import { displayName, getLocalPasswordRules } from '../../shared/authValidation'
 import { Label, State } from '../components/SharedUI'
+import { PasswordChecklist, PasswordInput } from './AuthFields'
 import { startSession, demoAvailable } from '../apiClient'
 // Keep a guest comparison mounted and out of URLs and browser storage during sign-in.
 export function GuestSignIn() {
@@ -45,24 +47,53 @@ export function LocalSignIn({ onSignedIn }: { onSignedIn?: () => Promise<void> }
   const q = new URLSearchParams(location.search),
     next = q.get('next')
   const [create, set] = useState(q.has('register')),
+    [name, setName] = useState(''),
+    [username, setUsername] = useState(''),
+    [password, setPassword] = useState(''),
     [busy, wait] = useState(false),
     [error, fail] = useState<Error | null>(null)
   const safe = next?.startsWith('/app/') ? next : undefined
+  const localRules = getLocalPasswordRules(password)
+  const parsedName = create ? displayName.safeParse(name) : null
+  const nameIssue = create && name.length > 0 && !parsedName?.success
+    ? parsedName?.error.issues[0]?.message
+    : null
+  const validUsername = /^[a-zA-Z0-9._-]{3,48}$/.test(username.trim())
+  const passwordValid = localRules.every((r) => r.met)
+  const submitBlocked = busy || (create && (!parsedName?.success || !validUsername || !passwordValid))
   return (
     <form
       className="stack"
       onSubmit={async (e) => {
         e.preventDefault()
-        const fields = Object.fromEntries(new FormData(e.currentTarget))
+        if (create) {
+          const validName = displayName.safeParse(name)
+          if (!validName.success) {
+            fail(Error(validName.error.issues[0]?.message || 'Enter a display name.'))
+            return
+          }
+          if (!validUsername) {
+            fail(Error('Use 3–48 letters, digits, dots, underscores or hyphens.'))
+            return
+          }
+          if (!passwordValid) {
+            fail(Error('Use a password of 10 to 128 characters.'))
+            return
+          }
+        }
         wait(true)
         fail(null)
         try {
-          await startSession({ ...fields, action: create ? 'register' : 'login' })
+          const payload = create
+            ? { action: 'register', name: displayName.parse(name), username: username.trim(), password }
+            : { action: 'login', username: username.trim(), password }
+          await startSession(payload)
+          setPassword('')
           if (onSignedIn) return await onSignedIn()
           // Re-enter the app to clear the preceding tab identity and query cache.
           location.assign(safe || '/app')
-        } catch (e) {
-          fail(e as Error)
+        } catch (err) {
+          fail(err as Error)
           wait(false)
         }
       }}
@@ -73,26 +104,54 @@ export function LocalSignIn({ onSignedIn }: { onSignedIn?: () => Promise<void> }
       </div>
       <h2>{create ? 'Create local account' : 'Sign in locally'}</h2>
       {create && (
-        <Label title="Display name">
-          <input required maxLength={50} name="name" autoComplete="nickname" />
-        </Label>
+        <>
+          <Label title="Display name">
+            <input
+              required
+              maxLength={50}
+              name="name"
+              autoComplete="name"
+              placeholder="How should we greet you?"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={!!nameIssue || undefined}
+            />
+          </Label>
+          {nameIssue && (
+            <small className="field-error" role="alert">
+              {nameIssue}
+            </small>
+          )}
+        </>
       )}
       <Label title="Username">
-        <input required minLength={3} maxLength={48} autoComplete="username" name="username" />
-      </Label>
-      <Label title="Password">
         <input
           required
-          minLength={10}
-          maxLength={128}
-          type="password"
-          name="password"
-          autoComplete={create ? 'new-password' : 'current-password'}
-          placeholder="At least 10 characters"
+          minLength={3}
+          maxLength={48}
+          autoComplete="username"
+          name="username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
         />
       </Label>
+      <Label title="Password">
+        <PasswordInput
+          key={create ? 'register' : 'login'}
+          name="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={10}
+          maxLength={128}
+          autoComplete={create ? 'new-password' : 'current-password'}
+          placeholder="10 to 128 characters"
+          describedBy={create ? 'local-password-rules' : undefined}
+          invalid={create && password.length > 0 && !passwordValid}
+        />
+      </Label>
+      {create && <PasswordChecklist id="local-password-rules" rules={localRules} />}
       {error && <State error={error} />}
-      <button disabled={busy}>
+      <button disabled={submitBlocked}>
         {create ? 'Create account' : 'Sign in'}
         <ArrowRight />
       </button>
@@ -101,6 +160,7 @@ export function LocalSignIn({ onSignedIn }: { onSignedIn?: () => Promise<void> }
         className="sub"
         onClick={() => {
           set(!create)
+          setPassword('')
           fail(null)
         }}
       >

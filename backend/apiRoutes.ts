@@ -5,7 +5,7 @@ import { resetDemoData } from './demo/demoAccounts'
 import {
   updateProfile,
   personalProfile,
-  syncOwnEmailProfile,
+  syncOwnProfile,
   createSession,
   localSubject,
 } from './services/accounts'
@@ -62,7 +62,7 @@ async function dispatch(req: RequestData, mode: 'demo' | 'live' | 'aws') {
   if (user.guest && ['POST /plans', 'PATCH /me'].includes(action))
     throw new Problem(403, 'Create a local account to save plans.')
   if (action === 'GET /me') {
-    const profile = mode === 'aws' ? await syncOwnEmailProfile(c, stored) : user
+    const profile = mode === 'aws' ? await syncOwnProfile(c, stored) : user
     return {
       ...profile,
       dataMode: mode,
@@ -134,7 +134,7 @@ export async function handler(event: Event) {
     const sub = method === 'GET' && path === '/api/v1/health' ? undefined : subject(event)
     const rawAuth = event.headers.authorization || event.headers.Authorization
     const accessToken = sub && rawAuth?.startsWith('Bearer ') ? rawAuth.slice(7).trim() : undefined
-    if (sub) await provisionUser(sub)
+    if (sub) await provisionUser(sub, accessToken)
     const r = await handle({
       path,
       method,

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell } from 'lucide-react'
+import { displayName } from '../../shared/authValidation'
 import { localDate, hm, type Alert } from '../../shared/dataModels'
 import { places, coords } from '../../shared/demoUsersAndPlaces'
 import { ui } from '../uiText'
@@ -83,7 +84,10 @@ export function Alerts() {
 export function Profile() {
   const me = useMe(),
     a = useApiMutation()
+  const [name, setName] = useState(me.name)
+  const [nameError, setNameError] = useState<string | null>(null)
   const [location, set] = useState(me.location || (demo ? coords(places[0]) : undefined))
+  const parsedName = displayName.safeParse(name)
   if (me.guest)
     return (
       <section className="card stack">
@@ -112,11 +116,18 @@ export function Profile() {
           className="stack"
           onSubmit={(e) => {
             e.preventDefault()
+            const check = displayName.safeParse(name)
+            if (!check.success) {
+              setNameError(check.error.issues[0]?.message || 'Enter a display name.')
+              return
+            }
+            setNameError(null)
             const fd = new FormData(e.currentTarget)
             a.mutate({
               path: '/me',
               method: 'PATCH',
               body: {
+                name: check.data,
                 location,
                 alerts: fd.has('alerts'),
                 ...(me.emailAlertsAvailable || me.emailOptIn ? { emailOptIn: fd.has('email') } : {}),
@@ -124,6 +135,26 @@ export function Profile() {
             })
           }}
         >
+          <label>
+            {ui.displayName}
+            <input
+              name="name"
+              required
+              maxLength={50}
+              autoComplete="name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value)
+                if (nameError) setNameError(null)
+              }}
+              aria-invalid={!!nameError || (name.length > 0 && !parsedName.success) || undefined}
+            />
+          </label>
+          {nameError && (
+            <small className="field-error" role="alert">
+              {nameError}
+            </small>
+          )}
           <label className="check">
             <input name="alerts" type="checkbox" defaultChecked={me.alerts !== false} />
             Allow alerts for opted-in plans

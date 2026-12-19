@@ -1,7 +1,13 @@
 import { expect, it, vi, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseDocument } from 'yaml'
-import { getCognitoVerifiedEmail, subject } from '../backend/aws/cognitoAuth'
+import {
+  getCognitoDisplayName,
+  getCognitoVerifiedEmail,
+  provisionUser,
+  subject,
+  updateCognitoDisplayName,
+} from '../backend/aws/cognitoAuth'
 import { transaction } from '../backend/aws/dynamoDatabase'
 import { handler } from '../backend/apiRoutes'
 import { handler as refresh } from '../backend/aws/scheduledRefresh'
@@ -23,7 +29,7 @@ import {
   type EmailProvider,
   type SubscriptionEntry,
 } from '../backend/aws/snsNotifications'
-import { personalProfile } from '../backend/services/accounts'
+import { personalProfile, syncOwnProfile, updateProfile } from '../backend/services/accounts'
 import { alert } from '../backend/services/savedPlansAndAlerts'
 import { store, Memory, setStore, profileKey } from '../backend/database/dataStore'
 import type { Profile } from '../shared/dataModels'
@@ -102,6 +108,48 @@ it('fetches verified email directly from Cognito using the user access token', a
   expect(result).toEqual({ email: 'traveller@example.com', verified: true })
   expect(send).toHaveBeenCalledOnce()
   await expect(getCognitoVerifiedEmail(undefined, send)).rejects.toThrow(/Sign in again/)
+})
+it('hydrates display name from Cognito on first provision without overwriting personalized names', async () => {
+  vi.stubEnv('ISSUER', 'https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_pool')
+  const db = new Memory()
+  setStore(db)
+  const sub = 'name-user-1'
+  const send = vi.fn(async () =>
+    new Response(
+      JSON.stringify({ UserAttributes: [{ Name: 'name', Value: '  Meera Nair  ' }] }),
+      { status: 200 },
+    ),
+  )
+  expect(await getCognitoDisplayName('tok', send)).toBe('Meera Nair')
+  await provisionUser(sub, 'tok', send)
+  expect((await db.get<Profile>(profileKey(sub)))?.value.name).toBe('Meera Nair')
+
+  vi.stubGlobal('fetch', send)
+  try {
+    // Personalized name is never overwritten by subsequent provision or /me sync.
+    const ctx = { user: { sub, name: 'Meera Nair', role: 'GENERAL_USER' as const }, mode: 'aws' as const, now: 1000, accessToken: 'tok' }
+    const renamed = await updateProfile(ctx, { name: 'Meera N.' })
+    expect(renamed.name).toBe('Meera N.')
+    await provisionUser(sub, 'tok', send)
+    expect((await db.get<Profile>(profileKey(sub)))?.value.name).toBe('Meera N.')
+    const synced = await syncOwnProfile(ctx, (await db.get<Profile>(profileKey(sub)))!.value)
+    expect(synced.name).toBe('Meera N.')
+
+    // Existing default placeholder profile hydrates cleanly from Cognito when available.
+    const defSub = 'name-user-2'
+    await db.commit([{ ...profileKey(defSub), version: 0, value: { sub: defSub, name: 'WinterGrid member', role: 'GENERAL_USER' } }])
+    const hydrated = await syncOwnProfile(
+      { user: { sub: defSub, name: 'WinterGrid member', role: 'GENERAL_USER' }, mode: 'aws', now: 1000, accessToken: 'tok' },
+      (await db.get<Profile>(profileKey(defSub)))!.value,
+    )
+    expect(hydrated.name).toBe('Meera Nair')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+
+  // UpdateUserAttributes fails gracefully without throwing.
+  const failing = vi.fn(async () => new Response('err', { status: 503 }))
+  expect(await updateCognitoDisplayName('tok', 'Meera N.', failing)).toBe(false)
 })
 it('uses optimistic conditional writes and sparse due index', () => {
   vi.stubEnv('PLANS_TABLE', 'Plans')

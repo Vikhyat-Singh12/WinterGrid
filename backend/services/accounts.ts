@@ -1,10 +1,15 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { DEFAULT_DISPLAY_NAME, displayName } from '../../shared/authValidation'
 import { preferences, type Profile } from '../../shared/dataModels'
 import { store, directory, profileKey, type Change } from '../database/dataStore'
 import { check, type Context } from '../httpErrors'
-import { getCognitoVerifiedEmail } from '../aws/cognitoAuth'
+import {
+  getCognitoDisplayName,
+  getCognitoVerifiedEmail,
+  updateCognitoDisplayName,
+} from '../aws/cognitoAuth'
 import {
   disableEmailAlerts,
   emailAllowedForUser,
@@ -23,7 +28,7 @@ const account = z.strictObject({
   password: z.string().min(10).max(128),
 })
 export const localSession = z.discriminatedUnion('action', [
-  account.extend({ action: z.literal('register'), name: z.string().trim().min(1).max(50) }),
+  account.extend({ action: z.literal('register'), name: displayName }),
   account.extend({ action: z.literal('login') }),
   z.strictObject({ action: z.literal('guest') }),
 ])
@@ -82,12 +87,21 @@ export function personalProfile(p: Profile): Profile {
     role: 'GENERAL_USER',
   }
 }
-export async function syncOwnEmailProfile(c: Context, current: Profile): Promise<Profile> {
+export async function syncOwnProfile(c: Context, current: Profile): Promise<Profile> {
   if (c.mode !== 'aws') return personalProfile(current)
-  const patch = await syncEmailSubscription(c.user.sub, current, c.now)
-  if (!patch) return personalProfile(current)
+  const patch: Partial<Profile> = {}
+  // Hydrate only the default placeholder; never overwrite a personalized display name.
+  if (current.name === DEFAULT_DISPLAY_NAME) {
+    const cognitoName = await getCognitoDisplayName(c.accessToken)
+    if (cognitoName && cognitoName !== DEFAULT_DISPLAY_NAME) patch.name = cognitoName
+  }
+  const emailPatch = await syncEmailSubscription(c.user.sub, current, c.now)
+  if (emailPatch) Object.assign(patch, emailPatch)
+  if (!Object.keys(patch).length) return personalProfile(current)
   const row = await store.get<Profile>(profileKey(c.user.sub))
   if (!row) return personalProfile(current)
+  if (patch.name && row.value.name !== DEFAULT_DISPLAY_NAME) delete patch.name
+  if (!Object.keys(patch).length) return personalProfile(row.value)
   const next = { ...row.value, ...patch }
   try {
     await store.commit([{ ...row, value: next }])
@@ -111,6 +125,10 @@ export async function updateProfile(c: Context, body: unknown) {
   }
   const value = { ...row.value, ...patch, ...emailPatch }
   await store.commit([{ ...row, value }])
+  if (c.mode === 'aws' && patch.name !== undefined && patch.name !== row.value.name) {
+    const synced = await updateCognitoDisplayName(c.accessToken, patch.name)
+    if (!synced) console.warn(JSON.stringify({ event: 'cognito_name_sync_deferred' }))
+  }
   return {
     ...personalProfile(value),
     emailAlertsAvailable: c.mode === 'aws' && emailAllowedForUser(c.user.sub),
