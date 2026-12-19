@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import {
   displayName,
   getCognitoPasswordIssue,
@@ -11,16 +12,20 @@ import {
 import { PasswordChecklist, PasswordInput } from '../frontend/auth/AuthFields'
 import { LocalSignIn } from '../frontend/auth/LocalSignIn'
 
+const mockFetchAuthSession = vi.fn<() => Promise<{ tokens?: { accessToken?: { toString: () => string; payload?: { exp?: number } } } }>>(async () => ({}))
 const mockSignUp = vi.fn(async () => ({ nextStep: { signUpStep: 'CONFIRM_SIGN_UP' } }))
 const mockSignIn = vi.fn(async () => ({ isSignedIn: false, nextStep: { signInStep: 'CONFIRM_SIGN_UP' } }))
+const mockSignOut = vi.fn(async () => {})
 const mockResetPassword = vi.fn(async () => ({}))
 const mockConfirmResetPassword = vi.fn(async () => ({}))
 const mockResend = vi.fn(async () => ({}))
 
 vi.mock('../frontend/auth/cognitoClient', () => ({
   configured: true,
+  fetchAuthSession: () => mockFetchAuthSession(),
   signUp: (...args: unknown[]) => mockSignUp(...(args as [])),
   signIn: (...args: unknown[]) => mockSignIn(...(args as [])),
+  signOut: () => mockSignOut(),
   confirmSignUp: vi.fn(async () => ({})),
   resetPassword: (...args: unknown[]) => mockResetPassword(...(args as [])),
   confirmResetPassword: (...args: unknown[]) => mockConfirmResetPassword(...(args as [])),
@@ -29,9 +34,33 @@ vi.mock('../frontend/auth/cognitoClient', () => ({
 
 import CognitoSignIn from '../frontend/auth/CognitoSignIn'
 
+function AppTarget() {
+  const loc = useLocation()
+  return <div data-testid="app-target">{loc.pathname + loc.search}</div>
+}
+
+function renderCognito(initialEntry = '/auth') {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/auth" element={<CognitoSignIn />} />
+        <Route path="/app" element={<AppTarget />} />
+        <Route path="/app/*" element={<AppTarget />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  mockFetchAuthSession.mockResolvedValue({})
+  mockSignIn.mockResolvedValue({ isSignedIn: false, nextStep: { signInStep: 'CONFIRM_SIGN_UP' } })
+  mockSignOut.mockResolvedValue(undefined)
+})
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('shared auth validation', () => {
@@ -94,9 +123,9 @@ describe('PasswordInput and PasswordChecklist', () => {
 
 describe('CognitoSignIn UX', () => {
   it('requires Display name above Email, enforces Cognito password rules, sends name attribute, and shows checklist on reset', async () => {
-    const view = render(<CognitoSignIn />)
+    const view = renderCognito()
     // Login has show/hide toggle but no registration checklist.
-    expect(view.getByRole('button', { name: 'Show password' })).toBeTruthy()
+    expect(await view.findByRole('button', { name: 'Show password' })).toBeTruthy()
     expect(view.container.querySelector('.password-rules')).toBeNull()
 
     // Switch to Create account.
@@ -139,6 +168,59 @@ describe('CognitoSignIn UX', () => {
     await waitFor(() => expect(mockResetPassword).toHaveBeenCalledOnce())
     expect(view.container.querySelectorAll('.password-rules li')).toHaveLength(5)
     expect((view.getByRole('button', { name: 'Set new password' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('redirects already-signed-in users from /auth to /app or safe ?next=... without flashing sign-in errors', async () => {
+    const validExp = Math.floor(Date.now() / 1000) + 3600
+    mockFetchAuthSession.mockResolvedValue({
+      tokens: { accessToken: { toString: () => 'valid-token', payload: { exp: validExp } } },
+    })
+    const view = renderCognito('/auth?next=%2Fapp%2Fwatch')
+    expect(view.getByRole('status').textContent).toContain('Loading')
+    expect(view.queryByRole('alert')).toBeNull()
+    expect((await view.findByTestId('app-target')).textContent).toBe('/app/watch')
+
+    cleanup()
+    const second = renderCognito('/auth?next=https://evil.example.org')
+    expect((await second.findByTestId('app-target')).textContent).toBe('/app')
+  })
+
+  it('keeps /auth open when the cached token is already expired', async () => {
+    const expiredExp = Math.floor(Date.now() / 1000) - 60
+    mockFetchAuthSession.mockResolvedValue({
+      tokens: { accessToken: { toString: () => 'expired-token', payload: { exp: expiredExp } } },
+    })
+    const view = renderCognito('/auth')
+    expect(await view.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(view.queryByTestId('app-target')).toBeNull()
+  })
+
+  it('clears stale session via signOut and retries signIn once on UserAlreadyAuthenticatedException', async () => {
+    const alreadySignedIn = new Error('There is already a signed in user.')
+    alreadySignedIn.name = 'UserAlreadyAuthenticatedException'
+    mockSignIn
+      .mockRejectedValueOnce(alreadySignedIn)
+      .mockResolvedValueOnce({ isSignedIn: true, nextStep: { signInStep: 'DONE' } } as never)
+
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...location, assign })
+
+    const view = renderCognito('/auth?next=%2Fapp%2Ftravel')
+    await view.findByRole('button', { name: 'Sign in' })
+    fireEvent.change(view.getByLabelText('Email'), { target: { value: 'test@example.com' } })
+    fireEvent.change(view.container.querySelector('input[name="password"]') as HTMLInputElement, {
+      target: { value: 'WinterGrid12!' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/app/travel'))
+    expect(mockSignOut).toHaveBeenCalledTimes(1)
+    expect(mockSignIn).toHaveBeenCalledTimes(2)
+    expect(mockSignIn).toHaveBeenNthCalledWith(2, {
+      username: 'test@example.com',
+      password: 'WinterGrid12!',
+    })
+    expect(view.queryByText('There is already a signed in user.')).toBeNull()
   })
 })
 

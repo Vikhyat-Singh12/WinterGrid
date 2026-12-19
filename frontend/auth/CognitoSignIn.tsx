@@ -1,24 +1,79 @@
 import { ui } from '../uiText'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   displayName,
   getCognitoPasswordIssue,
   getCognitoPasswordRules,
 } from '../../shared/authValidation'
 import * as auth from './cognitoClient'
-import { Label } from '../components/SharedUI'
+import { Label, State } from '../components/SharedUI'
 import { PasswordChecklist, PasswordInput } from './AuthFields'
 
 const steps = ['Sign in', 'Create account', 'Verify email', 'Recover password', 'Set new password']
 
+function safeNext(search: string) {
+  const dest = new URLSearchParams(search).get('next')
+  return dest?.startsWith('/app/') ? dest : '/app'
+}
+
+function isAlreadySignedInError(err: unknown) {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'UserAlreadyAuthenticatedException'
+  )
+}
+
+async function signInWithRetry(username: string, password: string) {
+  try {
+    return await auth.signIn({ username, password })
+  } catch (err) {
+    if (isAlreadySignedInError(err)) {
+      await auth.signOut()
+      return await auth.signIn({ username, password })
+    }
+    throw err
+  }
+}
+
 export default function CognitoSignIn() {
-  const [step, set] = useState(0),
+  const navigate = useNavigate()
+  const routerLocation = useLocation()
+  const [checkingSession, setCheckingSession] = useState(auth.configured),
+    [step, set] = useState(0),
     [name, setName] = useState(''),
     [email, change] = useState(''),
     [password, setPassword] = useState(''),
     [message, tell] = useState(''),
     [busy, wait] = useState(false)
+
+  useEffect(() => {
+    if (!auth.configured) return
+    let active = true
+    auth
+      .fetchAuthSession()
+      .then((session) => {
+        if (!active) return
+        const token = session.tokens?.accessToken
+        const exp = token?.payload?.exp
+        if (token && (typeof exp !== 'number' || exp * 1000 > Date.now())) {
+          navigate(safeNext(routerLocation.search), { replace: true })
+          return
+        }
+        setCheckingSession(false)
+      })
+      .catch(() => {
+        if (active) setCheckingSession(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [navigate, routerLocation.search])
+
   if (!auth.configured) return <p role="alert">{ui.cognitoIsNotConfiguredUseThe}</p>
+  if (checkingSession) return <State />
 
   const isRegister = step === 1
   const isResetPassword = step === 4
@@ -84,12 +139,10 @@ export default function CognitoSignIn() {
         wait(true)
         try {
           if (step === 0) {
-            const res = await auth.signIn({ username, password })
+            const res = await signInWithRetry(username, password)
             if (res.isSignedIn) {
-              const q = new URLSearchParams(location.search),
-                dest = q.get('next')
               setPassword('')
-              location.assign(dest?.startsWith('/app/') ? dest : '/app')
+              location.assign(safeNext(routerLocation.search))
             } else if (res.nextStep.signInStep === 'CONFIRM_SIGN_UP') {
               await auth.resendSignUpCode({ username })
               goToStep(2)

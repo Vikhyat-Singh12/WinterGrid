@@ -2,6 +2,7 @@ import { Amplify } from 'aws-amplify'
 import { fetchAuthSession } from 'aws-amplify/auth'
 import { AuthRequiredError, authRedirectUrl } from './authError'
 export {
+  fetchAuthSession,
   signIn,
   signUp,
   confirmSignUp,
