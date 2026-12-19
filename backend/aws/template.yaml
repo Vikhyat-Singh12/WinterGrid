@@ -16,6 +16,16 @@ Parameters:
   TestRecipientSub:
     Type: String
     Default: ''
+  EmailDailyLimit:
+    Type: Number
+    Default: 100
+    MinValue: 0
+    MaxValue: 10000
+  EmailMonthlyLimit:
+    Type: Number
+    Default: 900
+    MinValue: 0
+    MaxValue: 100000
 Conditions:
   ScheduleOn: !Equals [!Ref EnableScheduler, 'true']
   MailOn: !Equals [!Ref EnableEmail, 'true']
@@ -38,6 +48,8 @@ Globals:
         ENABLE_SCHEDULER: !Ref EnableScheduler
         ENABLE_EMAIL: !Ref EnableEmail
         TEST_RECIPIENT_SUB: !Ref TestRecipientSub
+        EMAIL_DAILY_LIMIT: !Ref EmailDailyLimit
+        EMAIL_MONTHLY_LIMIT: !Ref EmailMonthlyLimit
 Resources:
   Pool:
     Type: AWS::Cognito::UserPool

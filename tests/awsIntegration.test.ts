@@ -6,10 +6,14 @@ import { transaction } from '../backend/aws/dynamoDatabase'
 import { handler } from '../backend/apiRoutes'
 import { handler as refresh } from '../backend/aws/scheduledRefresh'
 import {
+  defaultDailyEmailLimit,
+  defaultMonthlyEmailLimit,
   disableEmailAlerts,
   emailRateKey,
   enableEmailAlerts,
   formatAlertEmail,
+  globalEmailLimits,
+  globalEmailRateKeys,
   isUserTopicArn,
   maxEmailsPerHour,
   notify,
@@ -124,6 +128,10 @@ it('checks stack shape, disabled optional services, and private per-user SNS pol
   expect(file).not.toContain('TestTopic:')
   expect(file).not.toContain('TEST_TOPIC_ARN')
   expect(file).toContain('wintergrid-user-*')
+  expect(file).toContain('EMAIL_DAILY_LIMIT')
+  expect(file).toContain('EMAIL_MONTHLY_LIMIT')
+  expect(file).toContain('Default: 100')
+  expect(file).toContain('Default: 900')
   expect(file).toContain('sns:CreateTopic')
   expect(file).toContain('sns:Subscribe')
   expect(file).toContain('sns:Unsubscribe')
@@ -348,4 +356,89 @@ it('blocks email publishing when a topic has unexpected extra subscriptions or h
   await notify([failReserveItem], okProvider, baseTime + 7200_000)
   expect(okProvider.publish).toHaveBeenCalledTimes(maxEmailsPerHour + 1)
   expect((await store.get(failReserveItem))?.value).toMatchObject({ delivery: 'IN_APP' })
+})
+
+it('enforces configurable atomic global daily and monthly email caps across concurrent users without leaking slots', async () => {
+  const db = new Memory()
+  setStore(db)
+  vi.stubEnv('ENABLE_EMAIL', 'true')
+    .stubEnv('APP_MODE', 'aws')
+    .stubEnv('AWS_REGION', 'ap-southeast-2')
+
+  // Verify defaults and configurable parsing (including 0 as emergency stop and invalid fallback).
+  expect(globalEmailLimits()).toEqual({
+    daily: defaultDailyEmailLimit,
+    monthly: defaultMonthlyEmailLimit,
+  })
+  vi.stubEnv('EMAIL_DAILY_LIMIT', 'bad').stubEnv('EMAIL_MONTHLY_LIMIT', '-1')
+  expect(globalEmailLimits()).toEqual({ daily: 100, monthly: 900 })
+  vi.stubEnv('EMAIL_DAILY_LIMIT', '3').stubEnv('EMAIL_MONTHLY_LIMIT', '4')
+  expect(globalEmailLimits()).toEqual({ daily: 3, monthly: 4 })
+
+  const now = Date.UTC(2026, 11, 19, 10, 0, 0)
+  const { dayKey, monthKey } = globalEmailRateKeys(now)
+  // 6 different users race concurrently on the global daily cap of 3.
+  const subs = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']
+  const alerts = subs.map((s) => alert(s, 'a-' + s, 'Walk · Fog', '/app/watch#p', now))
+  await store.commit([
+    ...subs.map((s) => ({
+      ...profileKey(s),
+      value: {
+        sub: s,
+        name: s,
+        role: 'GENERAL_USER' as const,
+        emailOptIn: true,
+        emailStatus: 'CONFIRMED' as const,
+        emailTopicArn: `arn:aws:sns:ap-southeast-2:123456789012:${userTopicName(s)}`,
+      },
+    })),
+    ...alerts,
+  ])
+  const okProvider = mockProvider([
+    { subscriptionArn: 'arn:aws:sns:ap-southeast-2:123456789012:s1', protocol: 'email', endpoint: 'u@example.com' },
+  ])
+  await Promise.all(alerts.map((a) => notify([a], okProvider, now)))
+  expect(okProvider.publish).toHaveBeenCalledTimes(3)
+  const day1Rows = await Promise.all(alerts.map((a) => store.get<{ delivery: string }>(a)))
+  expect(day1Rows.filter((r) => r?.value.delivery === 'ATTEMPTED')).toHaveLength(3)
+  expect(day1Rows.filter((r) => r?.value.delivery === 'IN_APP')).toHaveLength(3)
+
+  // Daily and monthly records exist in Plans with TTL and without due/dueKey.
+  const dRow = db.rows.get(['Plans', dayKey.pk, dayKey.sk].join('/')) as
+    | { value: { count: number }; due?: number; ttl?: number }
+    | undefined
+  const mRow = db.rows.get(['Plans', monthKey.pk, monthKey.sk].join('/')) as
+    | { value: { count: number }; due?: number; ttl?: number }
+    | undefined
+  expect(dRow?.value.count).toBe(3)
+  expect(mRow?.value.count).toBe(3)
+  expect(dRow?.due).toBeUndefined()
+  expect(mRow?.due).toBeUndefined()
+  expect(dRow?.ttl).toBe(Math.floor(Date.UTC(2026, 11, 21) / 1000))
+  expect(mRow?.ttl).toBe(Math.floor(Date.UTC(2027, 1, 1) / 1000))
+  expect(await db.due(now + 86400_000 * 60)).toHaveLength(0)
+
+  // Next day resets the daily cap, so only 1 more email passes before the monthly cap (4) blocks all.
+  const nextDay = Date.UTC(2026, 11, 20, 10, 0, 0)
+  const nextDayAlerts = ['u1', 'u2'].map((s) => alert(s, 'd2-' + s, 'Walk · Fog', '/app/watch#p', nextDay))
+  await store.commit(nextDayAlerts)
+  await Promise.all(nextDayAlerts.map((a) => notify([a], okProvider, nextDay)))
+  expect(okProvider.publish).toHaveBeenCalledTimes(4)
+  // User whose monthly reservation was rejected did NOT leak a per-user hourly slot!
+  const rejectedSub = (await store.get<{ delivery: string }>(nextDayAlerts[0]))?.value.delivery === 'IN_APP' ? 'u1' : 'u2'
+  expect(await store.get(emailRateKey(rejectedSub, nextDay))).toBeUndefined()
+
+  // Next month resets both daily and monthly caps; setting daily=0 acts as an emergency stop.
+  const nextMonth = Date.UTC(2027, 0, 1, 10, 0, 0)
+  const nmAlert = alert('u1', 'm2-u1', 'Walk · Rain', '/app/watch#p', nextMonth)
+  await store.commit([nmAlert])
+  vi.stubEnv('EMAIL_DAILY_LIMIT', '0')
+  await notify([nmAlert], okProvider, nextMonth)
+  expect(okProvider.publish).toHaveBeenCalledTimes(4)
+  expect((await store.get(nmAlert))?.value).toMatchObject({ delivery: 'IN_APP' })
+
+  vi.stubEnv('EMAIL_DAILY_LIMIT', '3')
+  await notify([nmAlert], okProvider, nextMonth)
+  expect(okProvider.publish).toHaveBeenCalledTimes(5)
+  expect((await store.get(nmAlert))?.value).toMatchObject({ delivery: 'ATTEMPTED' })
 })

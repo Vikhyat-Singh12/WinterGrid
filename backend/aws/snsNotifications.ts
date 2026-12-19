@@ -33,9 +33,25 @@ export interface EmailProvider {
 
 export const confirmationCooldownMs = 10 * minute
 export const maxEmailsPerHour = 10
+export const defaultDailyEmailLimit = 100
+export const defaultMonthlyEmailLimit = 900
 const syncIntervalMs = 5 * minute
 const topicPrefix = 'wintergrid-user-'
 const ratePrefix = 'LOCK#EMAILRATE#'
+const globalRatePk = ratePrefix + 'GLOBAL'
+
+function parseLimit(raw: string | undefined, fallback: number) {
+  if (raw == null || raw.trim() === '') return fallback
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 0 ? n : fallback
+}
+
+export function globalEmailLimits() {
+  return {
+    daily: parseLimit(process.env.EMAIL_DAILY_LIMIT, defaultDailyEmailLimit),
+    monthly: parseLimit(process.env.EMAIL_MONTHLY_LIMIT, defaultMonthlyEmailLimit),
+  }
+}
 
 export function emailRateKey(sub: string, now: number): Key {
   const hourBucket = Math.floor(now / 3600_000)
@@ -46,34 +62,68 @@ export function emailRateKey(sub: string, now: number): Key {
   }
 }
 
+export function globalEmailRateKeys(now: number) {
+  const d = new Date(now)
+  const dateStr = d.toISOString().slice(0, 10)
+  const monthStr = dateStr.slice(0, 7)
+  const dayTtl = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 2) / 1000)
+  const monthTtl = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 1) / 1000)
+  return {
+    dayKey: { table: 'Plans' as const, pk: globalRatePk, sk: 'DAY#' + dateStr },
+    dayTtl,
+    monthKey: { table: 'Plans' as const, pk: globalRatePk, sk: 'MONTH#' + monthStr },
+    monthTtl,
+  }
+}
+
 /**
- * Atomically reserves one hourly email slot in the Plans table (no dueKey,
- * so it never enters ByDue). Expires automatically via DynamoDB/SQLite TTL.
+ * Atomically reserves the per-user hourly, global daily, and global monthly
+ * email slots in one Plans-table transaction (no dueKey, so counters never
+ * enter ByDue). All three records expire automatically via TTL.
  */
 export async function reserveEmailSlot(sub: string, now: number): Promise<boolean> {
   const hourBucket = Math.floor(now / 3600_000)
-  const key = emailRateKey(sub, now)
-  const ttl = (hourBucket + 2) * 3600
-  for (let attempt = 0; attempt < maxEmailsPerHour + 2; attempt++) {
-    let row
+  const hourKey = emailRateKey(sub, now)
+  const hourTtl = (hourBucket + 2) * 3600
+  const { dayKey, dayTtl, monthKey, monthTtl } = globalEmailRateKeys(now)
+  const { daily, monthly } = globalEmailLimits()
+  const maxAttempts = Math.max(12, maxEmailsPerHour + 2)
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let hourRow, dayRow, monthRow
     try {
-      row = await store.get<{ count: number }>(key)
+      ;[hourRow, dayRow, monthRow] = await Promise.all([
+        store.get<{ count: number }>(hourKey),
+        store.get<{ count: number }>(dayKey),
+        store.get<{ count: number }>(monthKey),
+      ])
     } catch {
       console.warn(JSON.stringify({ event: 'email_rate_reserve_failed' }))
       return false
     }
-    const count = row?.value.count ?? 0
-    if (count >= maxEmailsPerHour) {
+    const hourCount = hourRow?.value.count ?? 0
+    const dayCount = dayRow?.value.count ?? 0
+    const monthCount = monthRow?.value.count ?? 0
+    if (monthCount >= monthly) {
+      console.warn(JSON.stringify({ event: 'email_global_monthly_limited' }))
+      return false
+    }
+    if (dayCount >= daily) {
+      console.warn(JSON.stringify({ event: 'email_global_daily_limited' }))
+      return false
+    }
+    if (hourCount >= maxEmailsPerHour) {
       console.warn(JSON.stringify({ event: 'email_rate_limited' }))
       return false
     }
     try {
       await store.commit([
+        { ...hourKey, version: hourRow?.version ?? 0, value: { count: hourCount + 1 }, ttl: hourTtl },
+        { ...dayKey, version: dayRow?.version ?? 0, value: { count: dayCount + 1 }, ttl: dayTtl },
         {
-          ...key,
-          version: row?.version ?? 0,
-          value: { count: count + 1 },
-          ttl,
+          ...monthKey,
+          version: monthRow?.version ?? 0,
+          value: { count: monthCount + 1 },
+          ttl: monthTtl,
         },
       ])
       return true
