@@ -1,9 +1,10 @@
 import { type ReactNode } from 'react'
 import { AlertTriangle, Info, RefreshCw } from 'lucide-react'
 import { hm, type Provider } from '../../shared/dataModels'
+import { isAuthRequiredError } from '../auth/authError'
 import { copy } from '../uiText'
 export function State({ error, retry }: { error?: Error | null; retry?: () => unknown }) {
-  return error ? (
+  return error && !isAuthRequiredError(error) ? (
     <div className="error" role="alert">
       <AlertTriangle size={18} />
       {error.message}

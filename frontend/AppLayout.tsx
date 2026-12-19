@@ -1,5 +1,5 @@
 import { ui } from './uiText'
-import { Outlet, NavLink, Link } from 'react-router-dom'
+import { Outlet, NavLink, Link, Navigate, useLocation } from 'react-router-dom'
 import {
   Route,
   Bookmark,
@@ -20,6 +20,7 @@ import { cases } from '../shared/dataModels'
 import { people } from '../shared/demoUsersAndPlaces'
 import { LocalSignIn } from './auth/LocalSignIn'
 import { loopback, demo, demoAvailable, scenario, useGet, type Me, api } from './apiClient'
+import { authRedirectUrl, isAuthRequiredError } from './auth/authError'
 import { State } from './components/SharedUI'
 import { WinterLandscape } from './components/WinterLandscape'
 import { lazy, Suspense, useState } from 'react'
@@ -93,7 +94,11 @@ export function SignInPage() {
 }
 export function AppLayout() {
   const [open, toggle] = useState(false)
+  const routerLocation = useLocation()
   const { data, error, refetch } = useGet<Me>('/me')
+  if (isAuthRequiredError(error)) {
+    return <Navigate to={authRedirectUrl(routerLocation.pathname)} replace />
+  }
   if (!data) return <State error={error} retry={refetch} />
   const items: [string, string, typeof Menu][] = [
     ['/app', ui.overview, LayoutGrid],

@@ -152,6 +152,7 @@ export default function CognitoSignIn() {
           required
           type="email"
           autoComplete="email"
+          placeholder={isRegister ? 'Enter a real email (verification code required)' : undefined}
           value={email}
           onChange={(e) => change(e.target.value)}
         />

@@ -1,6 +1,7 @@
 import type { Series } from '../backend/planning/forecastRanking'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { cases, type Scenario, type Profile, type Point, type Mode } from '../shared/dataModels'
+import { AuthRequiredError, authRedirectUrl } from './auth/authError'
 export type Me = Profile & {
   now: number
   dataMode: Mode
@@ -36,9 +37,14 @@ async function request<T>(
     throw Error('The API did not respond. Check the local server and retry.')
   })
   if (!res.ok) {
-    if (loopback && res.status === 401 && path !== '/session') {
-      sessionStorage.removeItem('liveSession')
-      location.replace('/auth?next=' + encodeURIComponent(location.pathname))
+    if (res.status === 401 && path !== '/session') {
+      if (loopback) sessionStorage.removeItem('liveSession')
+      if (!(path === '/me' && method === 'GET')) {
+        location.replace(authRedirectUrl(location.pathname))
+      }
+      throw new AuthRequiredError(
+        (data.message || 'Sign in required') + (data.requestId ? ' · ' + data.requestId.slice(0, 8) : ''),
+      )
     }
     throw Error(
       (data.message || 'Request failed') + (data.requestId ? ' · ' + data.requestId.slice(0, 8) : ''),
@@ -54,8 +60,8 @@ export async function startSession(input: Record<string, unknown>) {
   return data.token
 }
 let starting: Promise<string> | undefined
-async function authorization() {
-  if (!loopback) return (await import('./auth/cognitoClient')).bearer()
+async function authorization(redirectOnMissing = true) {
+  if (!loopback) return (await import('./auth/cognitoClient')).bearer(redirectOnMissing)
   if (demo) return 'Demo ' + sessionStorage.wintergridDemoProfile
   const token =
     sessionStorage.liveSession ||
@@ -70,7 +76,8 @@ export async function api<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  return request<T>(path, method, await authorization(), body, signal)
+  const redirectOnMissing = !(path === '/me' && method === 'GET')
+  return request<T>(path, method, await authorization(redirectOnMissing), body, signal)
 }
 export function useGet<T>(path: string, enabled = true) {
   return useQuery({

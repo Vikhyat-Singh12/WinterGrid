@@ -1,5 +1,6 @@
 import { Amplify } from 'aws-amplify'
 import { fetchAuthSession } from 'aws-amplify/auth'
+import { AuthRequiredError, authRedirectUrl } from './authError'
 export {
   signIn,
   signUp,
@@ -22,11 +23,11 @@ if (configured)
       },
     },
   })
-export async function bearer() {
+export async function bearer(redirectOnMissing = true) {
   const token = configured && (await fetchAuthSession()).tokens?.accessToken
   if (!token) {
-    location.replace('/auth?next=' + encodeURIComponent(location.pathname))
-    throw Error('Sign in required')
+    if (redirectOnMissing) location.replace(authRedirectUrl(location.pathname))
+    throw new AuthRequiredError()
   }
   return 'Bearer ' + token.toString()
 }
