@@ -112,7 +112,7 @@ flowchart TD
     H --> I
 ```
 
-**Open:** [FogGuard](https://wintergrid.amplify.app/app/travel) · Sign in may be required.
+**Open:** [FogGuard](https://wintergrid.amplify.app/app/travel) 
 
 ### 2. SmogSense — Outdoor activity scheduling
 
@@ -228,53 +228,79 @@ The following slots are reserved for real screenshots from the live application.
 
 ### Landing page and dashboard
 
-| Landing page | Personalized dashboard |
-| --- | --- |
-| *Insert landing page screenshot* | *Insert dashboard screenshot* |
+## 📸 Product Showcase
 
-<!--
-| ![WinterGrid landing page](screenshots/landing.png) | ![Dashboard with local conditions and plans](screenshots/dashboard.png) |
--->
+### 🏠 Landing Page & Dashboard
 
-### Route planning and outdoor activities
+<table>
+  <tr>
+    <th width="50%">Landing Page</th>
+    <th width="50%">Personalized Dashboard</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="screenshots/landing.png" alt="WinterGrid Landing Page" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <img src="screenshots/dashboard.png" alt="WinterGrid Dashboard" width="100%">
+    </td>
+  </tr>
+</table>
 
-| FogGuard | SmogSense |
-| --- | --- |
-| *Insert route comparison showing map and recommendation* | *Insert activity comparison showing suggested time and forecast charts* |
+### 🌫️ Route Planning & Outdoor Activities
 
-<!--
-| ![FogGuard route comparison](screenshots/fogguard.png) | ![SmogSense outdoor activity analysis](screenshots/smogsense.png) |
--->
+<table>
+  <tr>
+    <th width="50%">FogGuard</th>
+    <th width="50%">SmogSense</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="screenshots/fogguard.png" alt="FogGuard Route Comparison" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <img src="screenshots/smogsense.png" alt="SmogSense Outdoor Activity Analysis" width="100%">
+    </td>
+  </tr>
+</table>
 
-### Itinerary optimization and monitoring
+### 🗺️ Itinerary Optimization & Monitoring
 
-| TripShield | JourneyWatch |
-| --- | --- |
-| *Insert multi-stop route and optimized timeline* | *Insert monitored plan with last and next check times* |
+<table>
+  <tr>
+    <th width="50%">TripShield</th>
+    <th width="50%">JourneyWatch</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="screenshots/tripshield.png" alt="TripShield Itinerary Optimization" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <img src="screenshots/journeywatch.png" alt="JourneyWatch Background Monitoring" width="100%">
+    </td>
+  </tr>
+</table>
 
-<!--
-| ![TripShield itinerary optimization](screenshots/tripshield.png) | ![JourneyWatch background monitoring](screenshots/journeywatch.png) |
--->
+### 🔐 Authentication & Notifications
 
-### Authentication and notifications
+<table>
+  <tr>
+    <th width="50%">Account Creation</th>
+    <th width="50%">Profile & Setting</th>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="screenshots/signup.png" alt="WinterGrid Signup and Password Checklist" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <img src="screenshots/profile.png" alt="JourneyWatch In-App Alerts" width="100%">
+    </td>
+  </tr>
+</table>
 
-| Account creation | Persistent alerts |
-| --- | --- |
-| *Insert signup screen with password checklist* | *Insert real in-app alert screenshot* |
 
-<!--
-| ![WinterGrid signup and password checklist](screenshots/signup.png) | ![JourneyWatch in-app alerts](screenshots/alerts.png) |
--->
 
-### Mobile layout and email notifications
-
-| Mobile dashboard | Email alert |
-| --- | --- |
-| *Insert a mobile-sized screenshot* | *Insert a genuine SNS email with private details redacted* |
-
-<!--
-| ![Responsive mobile dashboard](screenshots/mobile.png) | ![Weather change email notification](screenshots/email-alert.png) |
--->
+---
 
 ## Decision engine
 
