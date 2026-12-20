@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthRequiredError, authRedirectUrl } from '../frontend/auth/authError'
-import { State } from '../frontend/components/SharedUI'
+import { AuthFormSkeleton, State, WeatherCardSkeleton } from '../frontend/components/SharedUI'
 
 const mockUseGet = vi.fn()
 const mockFetchAuthSession = vi.fn()
@@ -80,12 +80,32 @@ describe('auth redirect handling', () => {
     expect(authRedirectUrl('/')).toBe('/auth')
   })
 
-  it('shows neutral loading while /me is pending without error banner', () => {
+  it('shows app shell skeleton while /me is pending without error banner', () => {
     mockUseGet.mockReturnValue({ data: undefined, error: null, refetch: vi.fn() })
-    renderApp('/app/travel')
-    expect(screen.getByRole('status').textContent).toContain('Loading')
+    const view = renderApp('/app/travel')
+    const status = screen.getByRole('status')
+    expect(status.getAttribute('aria-busy')).toBe('true')
+    expect(status.textContent).toContain('Loading')
+    expect(view.container.querySelector('.skeleton-shell aside')).not.toBeNull()
+    expect(view.container.querySelector('.skeleton-shell .weather-details')).not.toBeNull()
+    expect(view.container.querySelectorAll('.skeleton-shell .stats .card')).toHaveLength(3)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('renders structured auth and weather skeletons with accessible status', () => {
+    const authView = render(<AuthFormSkeleton />)
+    expect(authView.getByRole('status').getAttribute('aria-busy')).toBe('true')
+    expect(authView.getByRole('status').textContent).toContain('Loading')
+    expect(authView.container.querySelectorAll('.skel-field')).toHaveLength(2)
+    expect(authView.queryByRole('alert')).toBeNull()
+
+    cleanup()
+    const weatherView = render(<WeatherCardSkeleton bare />)
+    expect(weatherView.getByRole('status').getAttribute('aria-busy')).toBe('true')
+    expect(weatherView.container.querySelectorAll('.skel-metric')).toHaveLength(8)
+    expect(weatherView.container.querySelectorAll('.skel-hour')).toHaveLength(6)
+    expect(weatherView.queryByRole('alert')).toBeNull()
   })
 
   it('redirects cleanly to /auth preserving destination on AuthRequiredError with no alert flash', () => {

@@ -479,6 +479,214 @@ summary {
     background-position: 200%;
   }
 }
+.skel {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #e5eef1 0%, #f5f9fa 45%, #e5eef1 90%);
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.45s ease-in-out infinite;
+}
+.skel-dark {
+  background: linear-gradient(90deg, #173a50 0%, #245066 45%, #173a50 90%);
+  background-size: 200% 100%;
+}
+.skel-teal {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(151, 241, 222, 0.34) 45%,
+    rgba(255, 255, 255, 0.16) 90%
+  );
+  background-size: 200% 100%;
+}
+.skel-brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  flex: none;
+  background: linear-gradient(90deg, #0f8e80 0%, #25bfa9 45%, #0f8e80 90%);
+  background-size: 200% 100%;
+}
+.skel-pill {
+  border-radius: 99px;
+}
+.skel-circle {
+  border-radius: 50%;
+  flex: none;
+}
+.skel-btn-primary {
+  background: linear-gradient(90deg, #cbe7e3 0%, #e4f3f0 45%, #cbe7e3 90%);
+  background-size: 200% 100%;
+}
+@keyframes skel-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.skeleton-shell {
+  overflow-x: clip;
+}
+.skeleton-shell aside,
+.skeleton-shell main,
+.skeleton-shell .content,
+.skeleton-shell .card,
+.skeleton-shell .stats > *,
+.skeleton-shell .weather-details > * {
+  min-width: 0;
+}
+.skeleton-shell .skel-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 8px;
+}
+.skeleton-shell .skel-nav {
+  display: grid;
+  gap: 8px;
+}
+.skeleton-shell .skel-nav-item {
+  height: 44px;
+  border-radius: 11px;
+}
+.skeleton-shell .skel-nav-group {
+  margin-top: 18px;
+}
+.skeleton-shell .skel-account {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding: 18px 10px 0;
+  border-top: 1px solid #295065;
+}
+.skel-menu {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex: none;
+}
+.skel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.skel-heading-text {
+  display: grid;
+  gap: 10px;
+  flex: 1;
+  min-width: min(220px, 100%);
+}
+.skel-picker {
+  width: min(260px, 100%);
+  height: 43px;
+  border-radius: 10px;
+}
+.skel-hero {
+  background: var(--navy);
+  border-radius: 21px;
+  padding: 36px;
+  display: grid;
+  gap: 12px;
+  max-width: 100%;
+  overflow: hidden;
+}
+.skel-hero > .skel {
+  max-width: 100%;
+}
+.skel-weather-main {
+  min-height: 140px;
+  display: grid;
+  align-content: center;
+  gap: 12px;
+}
+.skel-weather-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 12px;
+}
+.skel-metric {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.skel-hour {
+  height: 92px;
+  border-radius: 11px;
+}
+.skel-card {
+  gap: 14px;
+  min-width: 0;
+}
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.skel-auth {
+  gap: 13px;
+}
+.skel-field {
+  display: grid;
+  gap: 7px;
+}
+@media (max-width: 1240px) {
+  .skel-weather-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+@media (max-width: 800px) {
+  .skel-menu {
+    display: block;
+  }
+  .skel-hero {
+    padding: 22px;
+    border-radius: 16px;
+  }
+  .skel-header-label {
+    display: none;
+  }
+  .push-mobile {
+    margin-left: auto;
+  }
+}
+@media (max-width: 740px) {
+  .skel-avatar {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .skel-picker {
+    width: 100%;
+  }
+  .skel-hour {
+    height: 82px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none !important;
+    background: #e5eef1;
+  }
+  .skel-dark {
+    background: #1a4056;
+  }
+  .skel-teal {
+    background: rgba(255, 255, 255, 0.22);
+  }
+  .skel-brand-mark {
+    background: #13ad9b;
+  }
+  .skel-btn-primary {
+    background: #cde8e4;
+  }
+}
 @media (max-width: 1100px) {
   .shell {
     grid-template-columns: 200px minmax(0, 1fr);

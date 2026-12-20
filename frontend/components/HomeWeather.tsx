@@ -24,7 +24,7 @@ import {
 } from '../../shared/dataModels'
 import { places, coords } from '../../shared/demoUsersAndPlaces'
 import { api, demo, fmt, useGet, useMe, type Me } from '../apiClient'
-import { Heading, State } from './SharedUI'
+import { Heading, State, WeatherCardSkeleton } from './SharedUI'
 import { LocationPicker, placeName } from '../maps/LocationPicker'
 import { ui } from '../uiText'
 import { useDeviceLocation } from '../maps/useDeviceLocation'
@@ -270,8 +270,10 @@ export function HomeWeather() {
         )}
         {!progress && !problem && !place && <p>Select a forecast location or use My location.</p>}
         {place &&
-          (forecast.error || !data ? (
+          (forecast.error ? (
             <State error={forecast.error} retry={forecast.refetch} />
+          ) : !data ? (
+            <WeatherCardSkeleton bare />
           ) : (
             <>
               {stale && <p role="alert">Latest update unavailable. Showing cached readings.</p>}

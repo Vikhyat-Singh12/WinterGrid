@@ -7,7 +7,7 @@ import {
   getCognitoPasswordRules,
 } from '../../shared/authValidation'
 import * as auth from './cognitoClient'
-import { Label, State } from '../components/SharedUI'
+import { AuthFormSkeleton, Label } from '../components/SharedUI'
 import { PasswordChecklist, PasswordInput } from './AuthFields'
 
 const steps = ['Sign in', 'Create account', 'Verify email', 'Recover password', 'Set new password']
@@ -73,7 +73,7 @@ export default function CognitoSignIn() {
   }, [navigate, routerLocation.search])
 
   if (!auth.configured) return <p role="alert">{ui.cognitoIsNotConfiguredUseThe}</p>
-  if (checkingSession) return <State />
+  if (checkingSession) return <AuthFormSkeleton />
 
   const isRegister = step === 1
   const isResetPassword = step === 4

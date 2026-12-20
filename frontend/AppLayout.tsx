@@ -21,7 +21,7 @@ import { people } from '../shared/demoUsersAndPlaces'
 import { LocalSignIn } from './auth/LocalSignIn'
 import { loopback, demo, demoAvailable, scenario, useGet, type Me, api } from './apiClient'
 import { authRedirectUrl, isAuthRequiredError } from './auth/authError'
-import { State } from './components/SharedUI'
+import { AppShellSkeleton, AuthFormSkeleton, State } from './components/SharedUI'
 import { WinterLandscape } from './components/WinterLandscape'
 import { lazy, Suspense, useState } from 'react'
 const CognitoSignIn = lazy(() => import('./auth/CognitoSignIn'))
@@ -84,7 +84,7 @@ export function SignInPage() {
         ) : loopback ? (
           <LocalSignIn />
         ) : (
-          <Suspense fallback={<State />}>
+          <Suspense fallback={<AuthFormSkeleton />}>
             <CognitoSignIn />
           </Suspense>
         )}
@@ -99,7 +99,7 @@ export function AppLayout() {
   if (isAuthRequiredError(error)) {
     return <Navigate to={authRedirectUrl(routerLocation.pathname)} replace />
   }
-  if (!data) return <State error={error} retry={refetch} />
+  if (!data) return error ? <State error={error} retry={refetch} /> : <AppShellSkeleton />
   const items: [string, string, typeof Menu][] = [
     ['/app', ui.overview, LayoutGrid],
     ['/app/travel', ui.fogGuard, Route],
