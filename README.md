@@ -9,6 +9,7 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](#technology-stack)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](#technology-stack)
 [![Tests](https://img.shields.io/badge/Automated%20Tests-78%20passed-16A34A?style=for-the-badge)](#testing-and-verification)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=for-the-badge)](LICENSE)
 
 Built for the **WeMakeDevs AWS Winter Hacks — Bharat Builds Tour**.
 
@@ -40,6 +41,7 @@ Built for the **WeMakeDevs AWS Winter Hacks — Bharat Builds Tour**.
 - [Security, privacy and cost controls](#security-privacy-and-cost-controls)
 - [Limitations and future scope](#limitations-and-future-scope)
 - [Contributing and credits](#contributing-and-credits)
+- [License](#license)
 
 ## Overview
 
@@ -732,12 +734,16 @@ The project was built and deployed under an AWS Free Plan with usage-conscious s
 
 WinterGrid was developed as a working software project for the **WeMakeDevs AWS Winter Hacks — Bharat Builds Tour**.
 
-- **Team members:** Vikhyat Singh · [Add teammate name]
+- **Team members:** [Vikhyat Singh](https://github.com/Vikhyat-Singh12) · [Kriti Yadav](https://github.com/Kride024)
 - **Institution:** Madan Mohan Malaviya University of Technology, Gorakhpur.
 - **AI-assisted development:** OpenAI Codex/ChatGPT and Google Gemini/Antigravity were used during the development workflow.
 - **Data and open-source credits:** Open-Meteo, CAMS, Photon, OSRM, OpenStreetMap contributors, Leaflet and the libraries listed in the project's dependency manifest.
 
 To suggest an improvement, open a GitHub issue with the expected behavior, actual behavior and steps to reproduce. Contributors can use a separate branch and run the local lint, typecheck and test suite before proposing changes. Any usage or redistribution must follow the repository's applicable license terms and the terms of its upstream data providers; check the repository's license before reusing code.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for full details.
 
 ---
 
